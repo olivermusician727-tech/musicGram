@@ -2878,7 +2878,6 @@ void ListWidget::elementCancelUpload(const FullMsgId &context) {
 void ListWidget::elementTransferProgressChanged(
 		not_null<const Element*> view,
 		int percent) {
-	Q_UNUSED(percent);
 	if (!Ui::ScreenReaderModeActive()) {
 		return;
 	}
@@ -2887,15 +2886,20 @@ void ListWidget::elementTransferProgressChanged(
 	for (auto i = 0, n = int(elements.size()); i != n; ++i) {
 		if (elements[i] == view.get()) {
 			const auto row = (barIndex >= 0 && i >= barIndex) ? (i + 1) : i;
-			accessibilityChildValueChanged(row);
-			const auto &active = computeActiveColumns(row);
-			const auto it = ranges::find(
-				active,
-				HistoryView::MessageSubItem::Download);
-			if (it != end(active)) {
-				accessibilityChildSubItemValueChanged(
-					row,
-					int(it - begin(active)));
+			if (accessibilityChildHasValue(row)) {
+				accessibilityChildValueChanged(row);
+				const auto &active = computeActiveColumns(row);
+				const auto it = ranges::find(
+					active,
+					HistoryView::MessageSubItem::Download);
+				if (it != end(active)) {
+					accessibilityChildSubItemValueChanged(
+						row,
+						int(it - begin(active)));
+				}
+			}
+			if (percent >= 100) {
+				accessibilityChildNameChanged(row);
 			}
 			return;
 		}

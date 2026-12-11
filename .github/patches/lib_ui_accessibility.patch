@@ -381,7 +381,7 @@ index a7de7b4..02b590c 100644
  
  } // namespace Ui::Accessible
 diff --git a/ui/rp_widget.cpp b/ui/rp_widget.cpp
-index ddff609..e7faae3 100644
+index ddff609..224c21e 100644
 --- a/ui/rp_widget.cpp
 +++ b/ui/rp_widget.cpp
 @@ -376,6 +376,11 @@ auto RpWidgetWrap::eventStreams() const -> EventStreams& {
@@ -455,7 +455,7 @@ index ddff609..e7faae3 100644
  QString RpWidget::accessibilityChildSubItemName(int row, int column) const {
  	return QString();
  }
-@@ -475,6 +518,59 @@ QString RpWidget::accessibilityChildSubItemValue(int row, int column) const {
+@@ -475,6 +518,60 @@ QString RpWidget::accessibilityChildSubItemValue(int row, int column) const {
  	return QString();
  }
  
@@ -502,11 +502,12 @@ index ddff609..e7faae3 100644
 +	if (const auto iface = QAccessible::queryAccessibleInterface(this)) {
 +		if (const auto rowIface = iface->child(row)) {
 +			if (const auto subIface = rowIface->child(column)) {
-+				const auto value = accessibilityChildSubItemHasValue(row, column)
-+					? QVariant(accessibilityChildSubItemCurrentValue(row, column))
-+					: QVariant(accessibilityChildSubItemValue(row, column));
-+				QAccessibleValueChangeEvent event(subIface, value);
-+				QAccessible::updateAccessibility(&event);
++				if (subIface->valueInterface()) {
++					QAccessibleValueChangeEvent event(
++						subIface,
++						accessibilityChildSubItemCurrentValue(row, column));
++					QAccessible::updateAccessibility(&event);
++				}
 +			}
 +		}
 +	}
@@ -515,24 +516,29 @@ index ddff609..e7faae3 100644
  void RpWidget::accessibilityChildNameChanged(int index) {
  	QAccessibleEvent event(this, QAccessible::NameChanged);
  	event.setChild(index);
-@@ -488,6 +584,17 @@ void RpWidget::accessibilityChildDescriptionChanged(int index) {
+@@ -488,9 +585,19 @@ void RpWidget::accessibilityChildDescriptionChanged(int index) {
  }
  
  void RpWidget::accessibilityChildValueChanged(int index) {
-+	if (accessibilityChildHasValue(index)) {
-+		if (const auto iface = QAccessible::queryAccessibleInterface(this)) {
-+			if (const auto childIface = iface->child(index)) {
+-	QAccessibleEvent event(this, QAccessible::ValueChanged);
+-	event.setChild(index);
+-	QAccessible::updateAccessibility(&event);
++	if (!accessibilityChildHasValue(index)) {
++		return;
++	}
++	if (const auto iface = QAccessible::queryAccessibleInterface(this)) {
++		if (const auto childIface = iface->child(index)) {
++			if (childIface->valueInterface()) {
 +				QAccessibleValueChangeEvent event(
 +					childIface,
 +					accessibilityChildCurrentValue(index));
 +				QAccessible::updateAccessibility(&event);
-+				return;
 +			}
 +		}
 +	}
- 	QAccessibleEvent event(this, QAccessible::ValueChanged);
- 	event.setChild(index);
- 	QAccessible::updateAccessibility(&event);
+ }
+ 
+ void RpWidget::accessibilityChildStateChanged(
 @@ -543,7 +650,8 @@ void RpWidget::accessibilityChildShowMenu(quintptr identity) {
  }
  
