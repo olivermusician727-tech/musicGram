@@ -89,16 +89,29 @@ void File::setStatusSize(
 }
 
 void File::radialAnimationCallback(crl::time now) const {
+	const auto progress = dataProgress();
+	const auto finished = dataFinished();
 	const auto updated = [&] {
 		return _animation->radial.update(
-			dataProgress(),
-			dataFinished(),
+			progress,
+			finished,
 			now);
 	}();
+	const auto percent = finished
+		? 100
+		: std::clamp(int(base::SafeRound(progress * 100.)), 0, 99);
+	const auto bucket = finished ? 100 : (percent / 10) * 10;
+	if (bucket != _lastAccessiblePercent && _parent) {
+		_lastAccessiblePercent = bucket;
+		_parent->delegate()->elementTransferProgressChanged(_parent, bucket);
+	}
 	if (!anim::Disabled() || updated) {
 		repaint();
 	}
 	if (!_animation->radial.animating()) {
+		if (finished) {
+			_lastAccessiblePercent = -1;
+		}
 		checkAnimationFinished();
 	}
 }

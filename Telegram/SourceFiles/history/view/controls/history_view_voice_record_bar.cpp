@@ -56,6 +56,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
 #include "webrtc/webrtc_video_track.h"
+#include "window/window_accessible_announcer.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -2149,9 +2150,9 @@ void RecordLock::init() {
 		resize(
 			st::historyRecordLockTopShadow.width(),
 			st::historyRecordLockSize.height());
+		setAttribute(Qt::WA_TransparentForMouseEvents, !shown);
 		if (!shown) {
 			setCursor(style::cur_default);
-			setAttribute(Qt::WA_TransparentForMouseEvents, true);
 			_lockEnderAnimation.stop();
 			_lockToStopProgress = 0.;
 			_pauseToInputProgress = 0.;
@@ -2514,6 +2515,7 @@ VoiceRecordBar::VoiceRecordBar(
 }
 
 VoiceRecordBar::~VoiceRecordBar() {
+	_destroying = true;
 	if (isActive()) {
 		stopRecording(StopType::Cancel);
 	}
@@ -2738,6 +2740,10 @@ void VoiceRecordBar::init() {
 
 			return;
 		}
+		if (!isRecordingLocked() && isRecording()) {
+			lockRecording();
+			return;
+		}
 		if (!_lock->isStopState()) {
 			return;
 		}
@@ -2790,6 +2796,7 @@ void VoiceRecordBar::init() {
 			st::universalDuration);
 
 		lockRecognizer();
+		Window::AnnounceAccessibleAlert(this, u"Recording locked"_q);
 	}, lifetime());
 
 	Speech::LiveTextEnabledChanges(
@@ -2800,12 +2807,60 @@ void VoiceRecordBar::init() {
 	_send->events(
 	) | rpl::filter([=](not_null<QEvent*> e) {
 		return isTypeRecord()
-			&& !isRecording()
-			&& !_showAnimation.animating()
-			&& !_lock->isLocked()
 			&& (e->type() == QEvent::MouseButtonPress
-				|| e->type() == QEvent::MouseButtonRelease);
+				|| e->type() == QEvent::MouseButtonRelease
+				|| e->type() == QEvent::KeyPress
+				|| e->type() == QEvent::KeyRelease);
 	}) | rpl::on_next([=](not_null<QEvent*> e) {
+		if (e->type() == QEvent::KeyPress) {
+			const auto key = static_cast<QKeyEvent*>(e.get());
+			if (key->key() != Qt::Key_Space || key->isAutoRepeat()) {
+				return;
+			}
+			if (!isRecording()
+				&& !isListenState()
+				&& !_showAnimation.animating()
+				&& !_lock->isLocked()) {
+				if (startRefused()) {
+					_recordingTipRequire = crl::now();
+					_recordingTipRefused = true;
+					key->accept();
+					return;
+				}
+				prepareOnSendPress();
+				_spaceRecordingStartedAt = crl::now();
+				startRecording();
+				key->accept();
+			} else if (isRecording()) {
+				_spaceRecordingStartedAt = 0;
+				stop(true);
+				key->accept();
+			}
+			return;
+		} else if (e->type() == QEvent::KeyRelease) {
+			const auto key = static_cast<QKeyEvent*>(e.get());
+			if (key->key() != Qt::Key_Space || key->isAutoRepeat()) {
+				return;
+			}
+			if (_spaceRecordingStartedAt > 0) {
+				const auto held = crl::now() - _spaceRecordingStartedAt;
+				_spaceRecordingStartedAt = 0;
+				if (isRecording() && !_lock->isLocked()) {
+					if (held >= 450) {
+						stop(true);
+					} else {
+						lockRecording();
+					}
+				}
+				key->accept();
+			}
+			return;
+		}
+		if (isRecording()
+			|| _showAnimation.animating()
+			|| _lock->isLocked()) {
+			return;
+		}
 		if (e->type() == QEvent::MouseButtonPress) {
 			if (startRefused()) {
 				_recordingTipRequire = crl::now();
@@ -3042,6 +3097,34 @@ void VoiceRecordBar::startRecordingAndLock(bool round) {
 	startRecording();
 }
 
+void VoiceRecordBar::lockRecording() {
+	if (!isRecording() || _lock->isLocked()) {
+		return;
+	}
+	_lock->show();
+	_lock->requestPaintProgress(1.);
+}
+
+void VoiceRecordBar::stopOrSend() {
+	if (isListenState()) {
+		_showAnimation.stop();
+		_showListenAnimation.stop();
+		_recordingLifetime.destroy();
+		requestToSendWithOptions({});
+	} else if (isRecording()) {
+		stop(true);
+	}
+}
+
+void VoiceRecordBar::cancelRecording() {
+	if (isListenState()) {
+		*_deleted = true;
+		hideAnimated();
+	} else if (isRecording() || !isHidden()) {
+		stop(false);
+	}
+}
+
 void VoiceRecordBar::startRecording() {
 	if (isRecording()) {
 		return;
@@ -3119,6 +3202,9 @@ void VoiceRecordBar::startRecording() {
 			if (_lock->isLocked()) {
 				lockRecognizer();
 			}
+		}
+		if (!_paused.current()) {
+			Window::AnnounceAccessibleAlert(this, u"Recording started"_q);
 		}
 		instance()->updated(
 		) | rpl::on_next_error([=](const Update &update) {
@@ -3258,6 +3344,47 @@ void VoiceRecordBar::startRecording() {
 		_keyFilterInRecordingState.reset(base::install_event_filter(
 			KeyPressSource(this),
 			std::move(keyFilterCallback)).get());
+
+		if (const auto topWindow = window()) {
+			auto shortcutFilter = [=](not_null<QEvent*> e) {
+				using Result = base::EventFilterResult;
+				if (!isActive() && isHidden()) {
+					return Result::Continue;
+				}
+				const auto type = e->type();
+				if (type != QEvent::ShortcutOverride
+					&& type != QEvent::KeyPress) {
+					return Result::Continue;
+				}
+				const auto key = static_cast<QKeyEvent*>(e.get());
+				const auto mods = key->modifiers()
+					& ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
+				if (key->key() == Qt::Key_L
+					&& mods == Qt::ControlModifier
+					&& isRecording()
+					&& !isRecordingLocked()) {
+					e->accept();
+					if (type == QEvent::KeyPress) {
+						lockRecording();
+					}
+					return Result::Cancel;
+				}
+				if (key->key() == Qt::Key_R
+					&& mods == (Qt::ControlModifier | Qt::ShiftModifier)
+					&& isActive()) {
+					e->accept();
+					if (type == QEvent::KeyPress) {
+						cancelRecording();
+					}
+					return Result::Cancel;
+				}
+				return Result::Continue;
+			};
+			_windowShortcutFilter.reset(base::install_event_filter(
+				this,
+				topWindow,
+				std::move(shortcutFilter)).get());
+		}
 	}, lifetime());
 }
 
@@ -3384,6 +3511,7 @@ void VoiceRecordBar::hideFast() {
 	_level->hide();
 	[[maybe_unused]] const auto s = takeTTLState();
 	_keyFilterInRecordingState = nullptr;
+	_windowShortcutFilter = nullptr;
 }
 
 void VoiceRecordBar::dismiss() {
@@ -3491,6 +3619,11 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 		}
 		instance()->stop(crl::guard(this, [=](Result &&data) {
 			_cancelRequests.fire({});
+			if (!_destroying) {
+				Window::AnnounceAccessibleAlert(
+					this,
+					u"Recording canceled"_q);
+			}
 		}));
 	} else if (type == StopType::Listen) {
 		if (const auto recorder = _videoRecorder.get()) {
@@ -3597,6 +3730,9 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 							.video = true,
 							.outdated = outdated,
 						});
+						Window::AnnounceAccessibleAlert(
+							this,
+							u"Recording sent"_q);
 					}
 				});
 			});
@@ -3627,6 +3763,7 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 				.options = options,
 				.outdated = outdated,
 			});
+			Window::AnnounceAccessibleAlert(this, u"Recording sent"_q);
 		}));
 	}
 }

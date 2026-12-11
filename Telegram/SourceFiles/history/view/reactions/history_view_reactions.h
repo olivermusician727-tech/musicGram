@@ -74,6 +74,16 @@ public:
 
 	[[nodiscard]] bool areTags() const;
 	[[nodiscard]] std::vector<ReactionId> computeTagsList() const;
+
+	struct AccessibleReaction {
+		ReactionId id;
+		QString label;
+		QRect geometry;
+		ClickHandlerPtr link;
+		int count = 0;
+		bool chosen = false;
+	};
+	[[nodiscard]] std::vector<AccessibleReaction> collectAccessibleReactions() const;
 	[[nodiscard]] bool hasCustomEmoji() const;
 	void unloadCustomEmoji();
 

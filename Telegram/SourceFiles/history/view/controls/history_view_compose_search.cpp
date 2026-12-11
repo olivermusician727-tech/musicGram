@@ -385,6 +385,7 @@ TopBar::TopBar(
 	if (from) {
 		setFrom(from);
 	}
+	_cancel->setAccessibleName(tr::lng_go_back(tr::now));
 	refreshTags();
 
 	moveToLeft(0, 0);
@@ -716,6 +717,10 @@ BottomBar::BottomBar(not_null<Ui::RpWidget*> parent, bool fastShowChooseFrom)
 
 	_counter->setAttribute(Qt::WA_TransparentForMouseEvents);
 	_chooseFromUser->setVisible(fastShowChooseFrom);
+	_previous->setAccessibleName(u"Previous result"_q);
+	_next->setAccessibleName(u"Next result"_q);
+	_jumpToDate->setAccessibleName(tr::lng_sr_search_date(tr::now));
+	_chooseFromUser->setAccessibleName(tr::lng_search_messages_from(tr::now));
 
 	parent->geometryValue(
 	) | rpl::on_next([=](const QRect &r) {

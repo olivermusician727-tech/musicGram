@@ -62,6 +62,7 @@ protected:
 	// 0xFFFFFFF2LL will contain status for failed to download / upload file
 	mutable int64 _statusSize = 0;
 	mutable QString _statusText;
+	mutable int _lastAccessiblePercent = -1;
 
 	// duration = -1 - no duration, duration = -2 - "GIF" duration
 	void setStatusSize(int64 newSize, int64 fullSize, TimeId duration, TimeId realDuration) const;

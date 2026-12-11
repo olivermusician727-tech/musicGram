@@ -38,6 +38,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/shortcuts.h"
 #include "data/components/ephemeral_messages.h"
 #include "data/components/factchecks.h"
+#include "history/view/reactions/history_view_reactions_accessible_box.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_channel.h"
 #include "data/data_document.h"
@@ -2039,6 +2040,68 @@ void FillContextMenuItems(
 
 	AddCopyLinkAction(result, link);
 	AddMessageActions(result, request, list);
+	if (item && !item->isService() && request.selectedItems.empty()) {
+		const auto itemId = item->fullId();
+		const auto owner = &item->history()->owner();
+		const auto controller = list->controller();
+		if (item->canReact()) {
+			result->addAction(u"React"_q, [=] {
+				if (const auto current = owner->message(itemId)) {
+					Reactions::ShowAccessibleReactBox(controller, current);
+				}
+			});
+		}
+		if (!item->reactions().empty()) {
+			const auto reactedAction = result->addAction(
+				u"Reacted"_q,
+				Fn<void()>());
+			const auto sub = result->ensureSubmenu(
+				reactedAction,
+				result->st());
+			const auto canToggle = item->canReact();
+			const auto canViewReactors = Api::WhoReactedExists(
+				item,
+				Api::WhoReactedList::All);
+			for (const auto &reaction : item->reactions()) {
+				const auto emoji = Reactions::AccessibleReactionEmoji(
+					owner,
+					reaction.id);
+				if (emoji.isEmpty()) {
+					continue;
+				}
+				const auto label = (reaction.count > 0)
+					? u"%1 %2"_q.arg(emoji).arg(reaction.count)
+					: emoji;
+				const auto reactionId = reaction.id;
+				sub->addAction(label, [=] {
+					if (const auto current = owner->message(itemId)) {
+						if (canToggle && !reactionId.paid()) {
+							current->toggleReaction(
+								reactionId,
+								HistoryReactionSource::Selector);
+						} else if (canViewReactors) {
+							Reactions::ShowAccessibleWhoReactedBox(
+								controller,
+								current,
+								reactionId);
+						}
+					}
+				});
+			}
+			if (canViewReactors) {
+				if (!sub->empty()) {
+					sub->addSeparator();
+				}
+				sub->addAction(tr::lng_stories_view_reactions(tr::now), [=] {
+					if (const auto current = owner->message(itemId)) {
+						Reactions::ShowAccessibleWhoReactedBox(
+							controller,
+							current);
+					}
+				});
+			}
+		}
+	}
 
 	const auto wasAmount = result->items().size();
 	if (const auto textItem = view ? view->textItem() : item) {

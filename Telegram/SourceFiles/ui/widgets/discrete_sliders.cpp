@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ui/effects/ripple_animation.h"
 
+#include <QtGui/QtEvents>
+
 #include "styles/style_widgets.h"
 
 namespace Ui {
@@ -232,6 +234,7 @@ void DiscreteSlider::setSelectedSection(int index) {
 	}
 
 	if (_selected != index) {
+		const auto was = _selected;
 		const auto from = getFinalActiveRange();
 		_selected = index;
 		const auto to = getFinalActiveRange();
@@ -240,6 +243,131 @@ void DiscreteSlider::setSelectedSection(int index) {
 		_a_left.start(updater, from.left, to.left, duration);
 		_a_width.start(updater, from.width, to.width, duration);
 		_callbackAfterMs = crl::now() + duration;
+		if (was >= 0 && was < int(_sections.size())) {
+			accessibilityChildSelectionChanged(was);
+		}
+		if (_selected >= 0 && _selected < int(_sections.size())) {
+			accessibilityChildSelectionChanged(_selected);
+			if (hasFocus()) {
+				accessibilityChildFocused(_selected);
+			}
+		}
+	}
+}
+
+void DiscreteSlider::keyPressEvent(QKeyEvent *e) {
+	const auto count = int(_sections.size());
+	if (count <= 0) {
+		RpWidget::keyPressEvent(e);
+		return;
+	}
+	auto next = _selected;
+	switch (e->key()) {
+	case Qt::Key_Left:
+		next = style::RightToLeft()
+			? std::min(_selected + 1, count - 1)
+			: std::max(_selected - 1, 0);
+		break;
+	case Qt::Key_Right:
+		next = style::RightToLeft()
+			? std::max(_selected - 1, 0)
+			: std::min(_selected + 1, count - 1);
+		break;
+	case Qt::Key_Home:
+		next = 0;
+		break;
+	case Qt::Key_End:
+		next = count - 1;
+		break;
+	case Qt::Key_Return:
+	case Qt::Key_Enter:
+	case Qt::Key_Space:
+		if (_selected >= 0 && _selected < count) {
+			setActiveSection(_selected);
+			e->accept();
+			return;
+		}
+		break;
+	default:
+		RpWidget::keyPressEvent(e);
+		return;
+	}
+	if (next != _selected) {
+		setActiveSection(next);
+	}
+	e->accept();
+}
+
+void DiscreteSlider::focusInEvent(QFocusEvent *e) {
+	RpWidget::focusInEvent(e);
+	if (_selected >= 0 && _selected < int(_sections.size())) {
+		accessibilityChildFocused(_selected);
+	}
+}
+
+int DiscreteSlider::accessibilityChildCount() const {
+	return int(_sections.size());
+}
+
+QString DiscreteSlider::accessibilityChildName(int index) const {
+	return (index >= 0 && index < int(_sections.size()))
+		? _sections[index].label.toString()
+		: QString();
+}
+
+QAccessible::State DiscreteSlider::accessibilityChildState(int index) const {
+	QAccessible::State state;
+	state.focusable = true;
+	state.selectable = true;
+	if (index == _selected) {
+		state.selected = true;
+		if (hasFocus()) {
+			state.focused = true;
+			state.active = true;
+		}
+	}
+	return state;
+}
+
+QRect DiscreteSlider::accessibilityChildRect(int index) const {
+	if (index < 0 || index >= int(_sections.size())) {
+		return QRect();
+	}
+	return myrtlrect(
+		_sections[index].left,
+		0,
+		_sections[index].width,
+		height());
+}
+
+bool DiscreteSlider::accessibilityChildSupportsActions(int index) const {
+	return (index >= 0 && index < int(_sections.size()));
+}
+
+quintptr DiscreteSlider::accessibilityChildIdentity(int index) const {
+	return (index >= 0 && index < int(_sections.size()))
+		? quintptr(index + 1)
+		: 0;
+}
+
+int DiscreteSlider::accessibilityChildIndexByIdentity(
+		quintptr identity) const {
+	const auto index = int(identity) - 1;
+	return (index >= 0 && index < int(_sections.size())) ? index : -1;
+}
+
+void DiscreteSlider::accessibilityChildSetFocus(quintptr identity) {
+	const auto index = accessibilityChildIndexByIdentity(identity);
+	if (index >= 0) {
+		setFocus(Qt::OtherFocusReason);
+		setSelectedSection(index);
+	}
+}
+
+void DiscreteSlider::accessibilityChildActivate(quintptr identity) {
+	const auto index = accessibilityChildIndexByIdentity(identity);
+	if (index >= 0) {
+		setActiveSection(index);
 	}
 }
 

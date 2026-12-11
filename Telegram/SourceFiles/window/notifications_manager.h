@@ -302,6 +302,7 @@ public:
 	}
 
 	void showNotification(NotificationFields fields) {
+		announceAccessibleNotification(fields);
 		doShowNotification(std::move(fields));
 	}
 	void updateAll() {
@@ -347,6 +348,8 @@ public:
 	[[nodiscard]] DisplayOptions getNotificationOptions(
 		HistoryItem *item,
 		Data::ItemNotificationType type) const;
+	void announceAccessibleNotification(
+		const NotificationFields &fields) const;
 	[[nodiscard]] static TextWithEntities ComposeReactionEmoji(
 		not_null<Main::Session*> session,
 		const Data::ReactionId &reaction);

@@ -1346,6 +1346,8 @@ ComposeControls::ComposeControls(
 				_scheduled = base::make_unique_q<Ui::IconButton>(
 					_wrap.get(),
 					st::historyScheduledToggle);
+				_scheduled->setAccessibleName(
+					tr::lng_scheduled_messages(tr::now));
 				_scheduled->show();
 				_scheduled->clicks(
 				) | rpl::filter(
@@ -1369,6 +1371,7 @@ ComposeControls::ComposeControls(
 				_toggleSuggestPost = base::make_unique_q<Ui::IconButton>(
 					_wrap.get(),
 					st::historySuggestPostToggle);
+				_toggleSuggestPost->setAccessibleName(u"Suggest post"_q);
 				_toggleSuggestPost->setVisible(!_suggestPostActive);
 				_toggleSuggestPost->clicks(
 				) | rpl::filter(
@@ -1626,6 +1629,7 @@ void ComposeControls::initLikeButton() {
 		) | rpl::on_next([=](bool liked) {
 			const auto icon = liked ? &_st.liked : nullptr;
 			_like->setIconOverride(icon, icon);
+			_like->setAccessibleName(liked ? u"Unlike"_q : u"Like"_q);
 		}, _like->lifetime());
 	}
 }
@@ -1649,6 +1653,7 @@ void ComposeControls::initEditStarsButton() {
 	_editStars = Ui::CreateChild<Ui::IconButton>(
 		_wrap.get(),
 		_st.editStars);
+	_editStars->setAccessibleName(tr::lng_suggest_menu_edit_price(tr::now));
 	_editStars->show();
 	_editStars->setClickedCallback([=] {
 		editStarsFrom();
@@ -1726,6 +1731,7 @@ void ComposeControls::updateFeatures(ChatHelpers::ComposeFeatures features) {
 			_attachToggle = Ui::CreateChild<Ui::IconButton>(
 				_wrap.get(),
 				_st.attach);
+			_attachToggle->setAccessibleName(tr::lng_attach(tr::now));
 			updateControlsVisibility();
 		}
 		updateAttachBotsMenu();
@@ -1859,6 +1865,8 @@ void ComposeControls::setToggleCommentsButton(
 		_commentsShown = Ui::CreateChild<Ui::IconButton>(
 			_wrap.get(),
 			_st.commentsShow);
+		_commentsShown->setAccessibleName(
+			tr::lng_comments_header_none(tr::now));
 		_commentsShown->setClickedCallback([=] {
 			_commentsShownToggles.fire({});
 		});
@@ -4832,7 +4840,11 @@ void ComposeControls::initVoiceRecordBar() {
 				&& request->check(Command::RecordRound, 1);
 			(isVoice || isRound) && request->handle([=] {
 				if (_voiceRecordBar) {
-					_voiceRecordBar->startRecordingAndLock(isRound);
+					if (_voiceRecordBar->isActive()) {
+						_voiceRecordBar->stopOrSend();
+					} else {
+						_voiceRecordBar->startRecordingAndLock(isRound);
+					}
 					return true;
 				}
 				return false;
@@ -4895,6 +4907,8 @@ void ComposeControls::initSendAsFileButton() {
 		return;
 	}
 	_sendAsFile->hide();
+	_sendAsFile->setAccessibleName(
+		tr::lng_send_as_file_tooltip(tr::now));
 	_sendAsFile->setClickedCallback([=] {
 		if (_sendAsFileTooltipManager) {
 			_sendAsFileTooltipManager->hideAndRemember();

@@ -680,6 +680,11 @@ GramReadLine *DefaultElementDelegate::elementGramReadLine() {
 	return nullptr;
 }
 
+void DefaultElementDelegate::elementTransferProgressChanged(
+	not_null<const Element*> view,
+	int percent) {
+}
+
 SimpleElementDelegate::SimpleElementDelegate(
 	not_null<Window::SessionController*> controller,
 	Fn<void()> update)
@@ -1622,6 +1627,10 @@ ReplyKeyboard *Element::inlineReplyKeyboard() const {
 bool Element::hasCommentsButton() const {
 	return (_context != Context::MediaEditor)
 		&& (_data->repliesAreComments() || _data->externalReply());
+}
+
+std::vector<Ui::Text::String::AccessibleLink> Element::collectTextLinks() const {
+	return _text.collectLinks();
 }
 
 int Element::skipBlockWidth() const {

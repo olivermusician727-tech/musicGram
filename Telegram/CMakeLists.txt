@@ -1288,6 +1288,8 @@ PRIVATE
     history/view/media/history_view_web_page.h
     history/view/reactions/history_view_reactions.cpp
     history/view/reactions/history_view_reactions.h
+    history/view/reactions/history_view_reactions_accessible_box.cpp
+    history/view/reactions/history_view_reactions_accessible_box.h
     history/view/reactions/history_view_reactions_button.cpp
     history/view/reactions/history_view_reactions_button.h
     history/view/reactions/history_view_reactions_list.cpp
@@ -2863,6 +2865,8 @@ PRIVATE
     window/window_chat_preview.h
     window/window_chat_switch_process.cpp
     window/window_chat_switch_process.h
+    window/window_accessible_announcer.cpp
+    window/window_accessible_announcer.h
     window/window_columns.cpp
     window/window_columns.h
     window/window_connecting_widget.cpp

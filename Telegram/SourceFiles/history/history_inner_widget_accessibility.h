@@ -7,7 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include <QtGui/QAccessible>
+
 class History;
+class HistoryItem;
 
 namespace HistoryView {
 
@@ -80,5 +83,40 @@ enum class MessageSubItem : int {
 	int index,
 	const std::vector<Element*> &elements,
 	int barIndex);
+
+[[nodiscard]] int TransferProgressPercent(not_null<const HistoryItem*> item);
+
+struct InteractiveSubItem {
+	enum class Kind {
+		Reply,
+		TextLink,
+		Comments,
+		InlineButton,
+		Reaction,
+	};
+	Kind kind = Kind::TextLink;
+	QAccessible::Role role = QAccessible::Link;
+	QString name;
+	QString value;
+	ClickHandlerPtr link;
+	QRect rect;
+	int gridRow = -1;
+	int gridColumn = -1;
+	bool checkable = false;
+	bool checked = false;
+};
+
+[[nodiscard]] std::vector<InteractiveSubItem> CollectInteractiveSubItems(
+	not_null<const Element*> view,
+	not_null<History*> history);
+
+[[nodiscard]] int FindInlineGridNeighbor(
+	const std::vector<InteractiveSubItem> &items,
+	int currentIndex,
+	int key);
+
+[[nodiscard]] QRect InteractiveSubItemWidgetRect(
+	const InteractiveSubItem &subItem,
+	const QRect &messageRect);
 
 } // namespace HistoryView

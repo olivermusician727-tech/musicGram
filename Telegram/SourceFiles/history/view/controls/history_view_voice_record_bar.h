@@ -87,6 +87,9 @@ public:
 		anim::type animated = anim::type::instant);
 
 	void startRecordingAndLock(bool round);
+	void lockRecording();
+	void stopOrSend();
+	void cancelRecording();
 
 	void finishAnimating();
 	void hideAnimated();
@@ -244,6 +247,9 @@ private:
 	FilterCallback _hasTTLFilter;
 
 	base::unique_qptr<QObject> _keyFilterInRecordingState;
+	base::unique_qptr<QObject> _windowShortcutFilter;
+	crl::time _spaceRecordingStartedAt = 0;
+	bool _destroying = false;
 
 	Ui::BoxPointer _discardBox;
 	Ui::BoxPointer _settingsBox;

@@ -30,6 +30,7 @@ void ContinuousSlider::setDisabled(bool disabled) {
 	if (_disabled != disabled) {
 		_disabled = disabled;
 		setCursor(_disabled ? style::cur_default : style::cur_pointer);
+		accessibilityStateChanged({ .disabled = true });
 		update();
 	}
 }
@@ -65,8 +66,13 @@ void ContinuousSlider::setValue(float64 value) {
 
 void ContinuousSlider::setValue(float64 value, float64 receivedTill) {
 	if (_value != value || _receivedTill != receivedTill) {
+		const auto oldPercent = int(base::SafeRound(_value * 100.));
 		_value = value;
 		_receivedTill = receivedTill;
+		const auto newPercent = int(base::SafeRound(_value * 100.));
+		if (newPercent != oldPercent) {
+			accessibilityValueChanged();
+		}
 		update();
 	}
 }

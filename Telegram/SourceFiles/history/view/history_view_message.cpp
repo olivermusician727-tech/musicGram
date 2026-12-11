@@ -4315,6 +4315,45 @@ bool Message::getStateCommentsButton(
 	return true;
 }
 
+ClickHandlerPtr Message::commentsButtonLink() const {
+	if (!_comments || data()->isSending()) {
+		return nullptr;
+	}
+	if (!_comments->link && data()->repliesAreComments()) {
+		_comments->link = createGoToCommentsLink();
+	} else if (!_comments->link && data()->externalReply()) {
+		_comments->link = prepareRightActionLink();
+	}
+	return _comments->link;
+}
+
+QString Message::commentsButtonText() const {
+	if (!_comments) {
+		return QString();
+	}
+	const auto views = data()->Get<HistoryMessageViews>();
+	return (views && !views->replies.text.isEmpty())
+		? views->replies.text
+		: data()->repliesAreComments()
+			? tr::lng_comments_open_none(tr::now)
+			: tr::lng_replies_view_original(tr::now);
+}
+
+QRect Message::commentsButtonGeometry() const {
+	if (!_comments || data()->isSending()) {
+		return QRect();
+	}
+	const auto g = innerGeometry();
+	if (g.isEmpty()) {
+		return QRect();
+	}
+	return QRect(
+		g.left(),
+		g.top() + g.height() - st::historyCommentsButtonHeight,
+		g.width(),
+		st::historyCommentsButtonHeight);
+}
+
 ClickHandlerPtr Message::createGoToCommentsLink() const {
 	const auto fullId = data()->fullId();
 	const auto sessionId = data()->history()->session().uniqueId();

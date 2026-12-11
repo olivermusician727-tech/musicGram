@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
+#include "data/data_document.h"
 #include "data/data_message_reactions.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
@@ -152,6 +153,54 @@ std::vector<ReactionId> InlineList::computeTagsList() const {
 	return _buttons | ranges::views::transform(
 		&Button::id
 	) | ranges::to_vector;
+}
+
+std::vector<InlineList::AccessibleReaction> InlineList::collectAccessibleReactions() const {
+	auto result = std::vector<AccessibleReaction>();
+	result.reserve(_buttons.size());
+	for (const auto &button : _buttons) {
+		if (button.geometry.isEmpty()) {
+			continue;
+		}
+		if (!button.link) {
+			button.link = _handlerFactory(button.id);
+			button.link->setProperty(
+				kReactionsCountEmojiProperty,
+				QVariant::fromValue(button.id));
+			_owner->preloadAnimationsFor(button.id);
+		}
+		auto emoji = QString();
+		if (button.id.paid()) {
+			emoji = QString(QChar(0x2B50));
+		} else if (const auto customId = button.id.custom()) {
+			if (const auto document = _owner->owner().document(customId)) {
+				if (const auto sticker = document->sticker()) {
+					emoji = sticker->alt;
+				}
+			}
+		} else {
+			emoji = button.id.emoji();
+		}
+		auto label = emoji;
+		if (button.tag && !button.text.isEmpty()) {
+			label = label.isEmpty()
+				? button.text
+				: u"%1 %2"_q.arg(label, button.text);
+		} else if (button.count > 0) {
+			label = label.isEmpty()
+				? QString::number(button.count)
+				: u"%1 %2"_q.arg(label).arg(button.count);
+		}
+		result.push_back({
+			.id = button.id,
+			.label = std::move(label),
+			.geometry = button.geometry,
+			.link = button.link,
+			.count = button.count,
+			.chosen = button.chosen,
+		});
+	}
+	return result;
 }
 
 bool InlineList::hasCustomEmoji() const {

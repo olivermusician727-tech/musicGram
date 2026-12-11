@@ -145,10 +145,28 @@ public:
 	QRect accessibilityChildRect(int index) const override;
 	int accessibilityChildColumnCount(int row) const override;
 	QAccessible::Role accessibilityChildSubItemRole() const override;
+	QAccessible::Role accessibilityChildSubItemRoleAt(
+		int row, int column) const override;
+	QAccessible::State accessibilityChildSubItemState(
+		int row, int column) const override;
+	QRect accessibilityChildSubItemRect(
+		int row, int column) const override;
 	QString accessibilityChildSubItemName(
 		int row, int column) const override;
 	QString accessibilityChildSubItemValue(
 		int row, int column) const override;
+	bool accessibilityChildHasValue(int index) const override;
+	double accessibilityChildCurrentValue(int index) const override;
+	bool accessibilityChildSubItemHasValue(
+		int row, int column) const override;
+	double accessibilityChildSubItemCurrentValue(
+		int row, int column) const override;
+	bool accessibilityChildSubItemSupportsActions(
+		int row, int column) const override;
+	void accessibilityChildSubItemSetFocus(
+		quintptr identity, int column) override;
+	void accessibilityChildSubItemActivate(
+		quintptr identity, int column) override;
 	bool accessibilityChildSupportsActions(int index) const override;
 	quintptr accessibilityChildIdentity(int index) const override;
 	int accessibilityChildIndexByIdentity(
@@ -226,6 +244,9 @@ public:
 		FullMsgId context,
 		bool showInMediaView = false);
 	void elementCancelUpload(const FullMsgId &context);
+	void elementTransferProgressChanged(
+		not_null<const Element*> view,
+		int percent);
 	void elementShowTooltip(
 		const TextWithEntities &text,
 		Fn<void()> hiddenCallback);
@@ -341,6 +362,11 @@ private:
 	void applyAccessibilityFocus(int index, bool announceAlways);
 	[[nodiscard]] auto computeActiveColumns(int row) const
 		-> const std::vector<HistoryView::MessageSubItem> &;
+	[[nodiscard]] auto computeInteractiveSubItems(int row) const
+		-> const std::vector<HistoryView::InteractiveSubItem> &;
+	[[nodiscard]] Element *accessibleElementAtRow(int row) const;
+	void setAccessibilitySubItemFocus(int row, int subIndex);
+	void activateInteractiveSubItem(int row, int subIndex);
 
 	void onTouchSelect();
 	void onTouchScrollTimer();
@@ -603,6 +629,9 @@ private:
 	mutable int _accessibilityUnreadBarIndex = -1;
 	mutable const HistoryView::Element *_activeColumnsView = nullptr;
 	mutable std::vector<HistoryView::MessageSubItem> _activeColumns;
+	int _accessibilitySubItemIndex = -1;
+	mutable const HistoryView::Element *_activeInteractiveView = nullptr;
+	mutable std::vector<HistoryView::InteractiveSubItem> _activeInteractiveSubItems;
 
 	const not_null<HistoryWidget*> _widget;
 	const not_null<Ui::ElasticScroll*> _scroll;

@@ -24,6 +24,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_widgets.h"
 
+#include <QtGui/QFocusEvent>
+#include <QtGui/QKeyEvent>
+
+#include <cmath>
+
 namespace {
 
 const auto kBotKeyboardRounding = Ui::BubbleRounding{
@@ -197,6 +202,8 @@ BotKeyboard::BotKeyboard(
 	setGeometry(0, 0, _st->margin, st::botKbScroll.deltat);
 	_height = st::botKbScroll.deltat;
 	setMouseTracking(true);
+	setFocusPolicy(Qt::TabFocus);
+	setAccessibleName(u"Bot keyboard"_q);
 
 	_controller->session().data().itemRemoved(
 	) | rpl::filter([=](not_null<const HistoryItem*> item) {
@@ -204,6 +211,7 @@ BotKeyboard::BotKeyboard(
 	}) | rpl::on_next([=] {
 		_maximizeSize = _singleUse = _forceReply = _persistent = false;
 		_placeholder = QString();
+		_accessibilityFocusedIndex = -1;
 		clearSelection();
 		_impl = nullptr;
 	}, lifetime());
@@ -366,10 +374,12 @@ bool BotKeyboard::updateMarkup(HistoryItem *to, bool force) {
 	_placeholder = markup ? markup->data.placeholder : QString();
 
 	_impl = nullptr;
+	_accessibilityFocusedIndex = -1;
 	if (hasVisibleRows) {
 		_impl = std::make_unique<ReplyKeyboard>(
 			to,
 			std::make_unique<Style>(this, *_st));
+		_accessibilityFocusedIndex = 0;
 	}
 
 	resizeToWidth(width(), _maxOuterHeight);
@@ -423,6 +433,204 @@ void BotKeyboard::clearSelection() {
 			setCursor(style::cur_default);
 		}
 	}
+}
+
+std::vector<ReplyKeyboard::AccessibleButton> BotKeyboard::accessibleButtons() const {
+	return _impl
+		? _impl->collectAccessibleButtons()
+		: std::vector<ReplyKeyboard::AccessibleButton>();
+}
+
+void BotKeyboard::setAccessibilityFocusedButton(int index) {
+	const auto buttons = accessibleButtons();
+	if (index < 0 || index >= int(buttons.size())) {
+		return;
+	}
+	_accessibilityFocusedIndex = index;
+	if (!hasFocus()) {
+		setFocus();
+	}
+	accessibilityChildNameChanged(index);
+	accessibilityChildFocused(index);
+}
+
+void BotKeyboard::activateAccessibleButton(int index) {
+	const auto buttons = accessibleButtons();
+	if (index < 0 || index >= int(buttons.size())) {
+		return;
+	}
+	if (const auto link = buttons[index].link) {
+		ActivateClickHandler(window(), link, {
+			Qt::LeftButton,
+			QVariant::fromValue(ClickHandlerContext{
+				.itemId = _wasForMsgId,
+				.sessionWindow = base::make_weak(_controller),
+			}),
+		});
+	}
+}
+
+void BotKeyboard::focusInEvent(QFocusEvent *e) {
+	RpWidget::focusInEvent(e);
+	const auto count = accessibilityChildCount();
+	if (count <= 0) {
+		_accessibilityFocusedIndex = -1;
+		return;
+	}
+	if (_accessibilityFocusedIndex < 0 || _accessibilityFocusedIndex >= count) {
+		_accessibilityFocusedIndex = 0;
+	}
+	InvokeQueued(this, [=] {
+		const auto currentCount = accessibilityChildCount();
+		if (hasFocus()
+			&& _accessibilityFocusedIndex >= 0
+			&& _accessibilityFocusedIndex < currentCount) {
+			accessibilityChildFocused(_accessibilityFocusedIndex);
+		}
+	});
+}
+
+void BotKeyboard::keyPressEvent(QKeyEvent *e) {
+	const auto buttons = accessibleButtons();
+	const auto count = int(buttons.size());
+	if (count <= 0) {
+		RpWidget::keyPressEvent(e);
+		return;
+	}
+	const auto key = e->key();
+	const auto modifiers = e->modifiers()
+		& ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
+	if (modifiers != Qt::NoModifier) {
+		RpWidget::keyPressEvent(e);
+		return;
+	}
+	if (_accessibilityFocusedIndex < 0 || _accessibilityFocusedIndex >= count) {
+		_accessibilityFocusedIndex = 0;
+	}
+	if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Space) {
+		activateAccessibleButton(_accessibilityFocusedIndex);
+		e->accept();
+		return;
+	}
+	auto nextIndex = -1;
+	if (key == Qt::Key_Left) {
+		nextIndex = (_accessibilityFocusedIndex > 0)
+			? (_accessibilityFocusedIndex - 1)
+			: (count - 1);
+	} else if (key == Qt::Key_Right) {
+		nextIndex = (_accessibilityFocusedIndex + 1 < count)
+			? (_accessibilityFocusedIndex + 1)
+			: 0;
+	} else if (key == Qt::Key_Home) {
+		nextIndex = 0;
+	} else if (key == Qt::Key_End) {
+		nextIndex = count - 1;
+	} else if (key == Qt::Key_Up || key == Qt::Key_Down) {
+		const auto dir = (key == Qt::Key_Up) ? -1 : 1;
+		const auto &current = buttons[_accessibilityFocusedIndex];
+		auto bestRowDist = 0;
+		auto bestColDist = 0;
+		for (auto i = 0; i != count; ++i) {
+			const auto rowDelta = (buttons[i].row - current.row) * dir;
+			if (rowDelta <= 0) {
+				continue;
+			}
+			const auto colDist = std::abs(buttons[i].column - current.column);
+			if (nextIndex < 0
+				|| rowDelta < bestRowDist
+				|| (rowDelta == bestRowDist && colDist < bestColDist)) {
+				nextIndex = i;
+				bestRowDist = rowDelta;
+				bestColDist = colDist;
+			}
+		}
+	}
+	if (nextIndex >= 0 && nextIndex != _accessibilityFocusedIndex) {
+		setAccessibilityFocusedButton(nextIndex);
+		e->accept();
+		return;
+	}
+	RpWidget::keyPressEvent(e);
+}
+
+QAccessible::Role BotKeyboard::accessibilityRole() const {
+	return QAccessible::List;
+}
+
+Qt::FocusPolicy BotKeyboard::accessibilityFocusPolicy() {
+	return Qt::TabFocus;
+}
+
+int BotKeyboard::accessibilityChildCount() const {
+	return int(accessibleButtons().size());
+}
+
+QString BotKeyboard::accessibilityChildName(int index) const {
+	const auto buttons = accessibleButtons();
+	return (index >= 0 && index < int(buttons.size()))
+		? buttons[index].text
+		: QString();
+}
+
+QAccessible::State BotKeyboard::accessibilityChildState(int index) const {
+	QAccessible::State state;
+	const auto count = accessibilityChildCount();
+	if (index >= 0 && index < count) {
+		state.focusable = true;
+		if (hasFocus() && index == _accessibilityFocusedIndex) {
+			state.focused = true;
+			state.active = true;
+		}
+	}
+	return state;
+}
+
+QAccessible::Role BotKeyboard::accessibilityChildRole() const {
+	return QAccessible::Button;
+}
+
+QRect BotKeyboard::accessibilityChildRect(int index) const {
+	const auto buttons = accessibleButtons();
+	if (index < 0 || index >= int(buttons.size())) {
+		return QRect();
+	}
+	const auto x = rtl() ? st::botKbScroll.width : _st->margin;
+	return buttons[index].rect.translated(x, st::botKbScroll.deltat);
+}
+
+bool BotKeyboard::accessibilityChildSupportsActions(int index) const {
+	return index >= 0 && index < accessibilityChildCount();
+}
+
+quintptr BotKeyboard::accessibilityChildIdentity(int index) const {
+	const auto count = accessibilityChildCount();
+	return (index >= 0 && index < count) ? quintptr(index + 1) : 0;
+}
+
+int BotKeyboard::accessibilityChildIndexByIdentity(quintptr identity) const {
+	const auto count = accessibilityChildCount();
+	return (identity > 0 && identity <= quintptr(count))
+		? int(identity - 1)
+		: -1;
+}
+
+void BotKeyboard::accessibilityChildSetFocus(quintptr identity) {
+	crl::on_main(this, [=] {
+		const auto index = accessibilityChildIndexByIdentity(identity);
+		if (index >= 0) {
+			setAccessibilityFocusedButton(index);
+		}
+	});
+}
+
+void BotKeyboard::accessibilityChildActivate(quintptr identity) {
+	crl::on_main(this, [=] {
+		const auto index = accessibilityChildIndexByIdentity(identity);
+		if (index >= 0) {
+			setAccessibilityFocusedButton(index);
+			activateAccessibleButton(index);
+		}
+	});
 }
 
 QPoint BotKeyboard::tooltipPos() const {

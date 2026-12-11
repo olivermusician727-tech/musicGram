@@ -608,6 +608,15 @@ public:
 	ClickHandlerPtr getLink(QPoint point) const;
 	ClickHandlerPtr getLinkByIndex(int index) const;
 
+	struct AccessibleButton {
+		QString text;
+		QRect rect;
+		ClickHandlerPtr link;
+		int row = 0;
+		int column = 0;
+	};
+	[[nodiscard]] std::vector<AccessibleButton> collectAccessibleButtons() const;
+
 	void clickHandlerActiveChanged(
 		const ClickHandlerPtr &p,
 		bool active);

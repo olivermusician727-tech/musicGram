@@ -1,0 +1,1018 @@
+diff --git a/ui/abstract_button.cpp b/ui/abstract_button.cpp
+index f9bf829..0652fe0 100644
+--- a/ui/abstract_button.cpp
++++ b/ui/abstract_button.cpp
+@@ -215,9 +215,11 @@ void AbstractButton::setDisabled(bool disabled) {
+ 	if (disabled && !(_state & StateFlag::Disabled)) {
+ 		_state |= StateFlag::Disabled;
+ 		onStateChanged(was, StateChangeSource::ByUser);
++		accessibilityStateChanged({ .disabled = true });
+ 	} else if (!disabled && (_state & StateFlag::Disabled)) {
+ 		_state &= ~State(StateFlag::Disabled);
+ 		onStateChanged(was, StateChangeSource::ByUser);
++		accessibilityStateChanged({ .disabled = true });
+ 	}
+ }
+ 
+@@ -228,7 +230,7 @@ void AbstractButton::clearState() {
+ }
+ 
+ AccessibilityState AbstractButton::accessibilityState() const {
+-	return { .pressed = isDown() };
++	return { .disabled = isDisabled(), .pressed = isDown() };
+ }
+ 
+ void AbstractButton::accessibilityDoAction(const QString &name) {
+diff --git a/ui/accessible/ui_accessible_item.cpp b/ui/accessible/ui_accessible_item.cpp
+index b14289f..a5e6dcf 100644
+--- a/ui/accessible/ui_accessible_item.cpp
++++ b/ui/accessible/ui_accessible_item.cpp
+@@ -193,6 +193,32 @@ int Item::indexOfChild(const QAccessibleInterface *child) const {
+ }
+ 
+ QAccessibleInterface *Item::childAt(int x, int y) const {
++	const auto count = childCount();
++	if (count > 0) {
++		const QPoint p(x, y);
++		for (auto i = 0; i < count; ++i) {
++			if (const auto sub = child(i)) {
++				if (sub->rect().contains(p)) {
++					return sub;
++				}
++			}
++		}
++	}
++	return nullptr;
++}
++
++QAccessibleInterface *Item::focusChild() const {
++	if (!_subitems) {
++		return nullptr;
++	}
++	for (const auto &entry : _subitems->list) {
++		if (const auto iface = entry.get()) {
++			const auto s = iface->state();
++			if (s.focused || s.active) {
++				return iface;
++			}
++		}
++	}
+ 	return nullptr;
+ }
+ 
+@@ -201,16 +227,20 @@ QAccessibleInterface *Item::parent() const {
+ }
+ 
+ void *Item::interface_cast(QAccessible::InterfaceType type) {
++	const auto parent = _parent.get();
++	const auto index = parent ? currentIndex() : -1;
+ 	if (type == QAccessible::ActionInterface) {
+ 		// Expose the action interface only when the owner opted in for this
+ 		// child. Otherwise the Windows UIA bridge would advertise Invoke /
+ 		// SetFocus / SelectionItem and report success while doing nothing.
+-		const auto parent = _parent.get();
+-		const auto index = parent ? currentIndex() : -1;
+ 		if (index >= 0
+ 			&& parent->accessibilityChildSupportsActions(index)) {
+ 			return static_cast<QAccessibleActionInterface*>(this);
+ 		}
++	} else if (type == QAccessible::ValueInterface) {
++		if (index >= 0 && parent->accessibilityChildHasValue(index)) {
++			return static_cast<QAccessibleValueInterface*>(this);
++		}
+ 	}
+ 	return nullptr;
+ }
+@@ -270,6 +300,31 @@ QStringList Item::keyBindingsForAction(const QString &actionName) const {
+ 	return {};
+ }
+ 
++QVariant Item::currentValue() const {
++	const auto parent = _parent.get();
++	const auto index = parent ? currentIndex() : -1;
++	return (index >= 0) ? parent->accessibilityChildCurrentValue(index) : 0.;
++}
++
++void Item::setCurrentValue(const QVariant &value) {
++}
++
++QVariant Item::maximumValue() const {
++	const auto parent = _parent.get();
++	const auto index = parent ? currentIndex() : -1;
++	return (index >= 0) ? parent->accessibilityChildMaximumValue(index) : 100.;
++}
++
++QVariant Item::minimumValue() const {
++	const auto parent = _parent.get();
++	const auto index = parent ? currentIndex() : -1;
++	return (index >= 0) ? parent->accessibilityChildMinimumValue(index) : 0.;
++}
++
++QVariant Item::minimumStepSize() const {
++	return 1.;
++}
++
+ SubItem::SubItem(
+ 	not_null<RpWidget*> parent,
+ 	int row,
+@@ -325,13 +380,21 @@ QWindow *SubItem::window() const {
+ 
+ QAccessible::Role SubItem::role() const {
+ 	const auto parent = _parent.get();
+-	return parent
+-		? parent->accessibilityChildSubItemRole()
+-		: QAccessible::Role();
++	if (!parent) {
++		return QAccessible::Role();
++	}
++	const auto row = currentRow();
++	return (row >= 0)
++		? parent->accessibilityChildSubItemRoleAt(row, _column)
++		: parent->accessibilityChildSubItemRole();
+ }
+ 
+ QAccessible::State SubItem::state() const {
+-	return {};
++	const auto parent = _parent.get();
++	const auto row = parent ? currentRow() : -1;
++	return (row >= 0)
++		? parent->accessibilityChildSubItemState(row, _column)
++		: QAccessible::State();
+ }
+ 
+ QString SubItem::text(QAccessible::Text t) const {
+@@ -365,7 +428,7 @@ QRect SubItem::rect() const {
+ 	if (row < 0) {
+ 		return QRect();
+ 	}
+-	const auto local = parent->accessibilityChildRect(row);
++	const auto local = parent->accessibilityChildSubItemRect(row, _column);
+ 	if (local.isEmpty()) {
+ 		return QRect();
+ 	}
+@@ -401,4 +464,80 @@ QAccessibleInterface *SubItem::parent() const {
+ 	return iface;
+ }
+ 
++void *SubItem::interface_cast(QAccessible::InterfaceType type) {
++	const auto parent = _parent.get();
++	const auto row = parent ? currentRow() : -1;
++	if (row < 0) {
++		return nullptr;
++	}
++	if (type == QAccessible::ActionInterface
++		&& parent->accessibilityChildSubItemSupportsActions(row, _column)) {
++		return static_cast<QAccessibleActionInterface*>(this);
++	}
++	if (type == QAccessible::ValueInterface
++		&& parent->accessibilityChildSubItemHasValue(row, _column)) {
++		return static_cast<QAccessibleValueInterface*>(this);
++	}
++	return nullptr;
++}
++
++QStringList SubItem::actionNames() const {
++	const auto parent = _parent.get();
++	const auto row = parent ? currentRow() : -1;
++	if (row < 0
++		|| !parent->accessibilityChildSubItemSupportsActions(row, _column)) {
++		return {};
++	}
++	auto names = QStringList{ QAccessibleActionInterface::pressAction() };
++	if (parent->accessibilityChildSubItemState(row, _column).focusable) {
++		names.append(QAccessibleActionInterface::setFocusAction());
++	}
++	return names;
++}
++
++void SubItem::doAction(const QString &actionName) {
++	const auto parent = _parent.get();
++	if (!parent) {
++		return;
++	}
++	const auto row = currentRow();
++	if (row < 0
++		|| !parent->accessibilityChildSubItemSupportsActions(row, _column)) {
++		return;
++	}
++	const auto identity = _identity ? _identity : quintptr(row + 1);
++	if (actionName == QAccessibleActionInterface::setFocusAction()) {
++		parent->accessibilityChildSubItemSetFocus(identity, _column);
++	} else if (actionName == QAccessibleActionInterface::pressAction()) {
++		parent->accessibilityChildSubItemActivate(identity, _column);
++	}
++}
++
++QStringList SubItem::keyBindingsForAction(const QString &actionName) const {
++	return {};
++}
++
++QVariant SubItem::currentValue() const {
++	const auto parent = _parent.get();
++	const auto row = parent ? currentRow() : -1;
++	return (row >= 0)
++		? parent->accessibilityChildSubItemCurrentValue(row, _column)
++		: 0.;
++}
++
++void SubItem::setCurrentValue(const QVariant &value) {
++}
++
++QVariant SubItem::maximumValue() const {
++	return 100.;
++}
++
++QVariant SubItem::minimumValue() const {
++	return 0.;
++}
++
++QVariant SubItem::minimumStepSize() const {
++	return 1.;
++}
++
+ } // namespace Ui::Accessible
+diff --git a/ui/accessible/ui_accessible_item.h b/ui/accessible/ui_accessible_item.h
+index ccaac92..c35dd57 100644
+--- a/ui/accessible/ui_accessible_item.h
++++ b/ui/accessible/ui_accessible_item.h
+@@ -86,7 +86,8 @@ struct SubItems {
+ 
+ class Item final
+ 	: public QAccessibleInterface
+-	, public QAccessibleActionInterface {
++	, public QAccessibleActionInterface
++	, public QAccessibleValueInterface {
+ public:
+ 	Item(not_null<RpWidget*> parent, int index);
+ 
+@@ -119,6 +120,7 @@ public:
+ 	QAccessibleInterface *child(int index) const override;
+ 	int indexOfChild(const QAccessibleInterface *child) const override;
+ 	QAccessibleInterface *childAt(int x, int y) const override;
++	QAccessibleInterface *focusChild() const override;
+ 
+ 	QAccessibleInterface *parent() const override;
+ 
+@@ -131,6 +133,13 @@ public:
+ 	QStringList keyBindingsForAction(
+ 		const QString &actionName) const override;
+ 
++	// QAccessibleValueInterface.
++	QVariant currentValue() const override;
++	void setCurrentValue(const QVariant &value) override;
++	QVariant maximumValue() const override;
++	QVariant minimumValue() const override;
++	QVariant minimumStepSize() const override;
++
+ private:
+ 	base::weak_qptr<RpWidget> _parent;
+ 	mutable std::unique_ptr<SubItems> _subitems;
+@@ -140,7 +149,10 @@ private:
+ 
+ };
+ 
+-class SubItem final : public QAccessibleInterface {
++class SubItem final
++	: public QAccessibleInterface
++	, public QAccessibleActionInterface
++	, public QAccessibleValueInterface {
+ public:
+ 	SubItem(
+ 		not_null<RpWidget*> parent,
+@@ -176,6 +188,22 @@ public:
+ 
+ 	QAccessibleInterface *parent() const override;
+ 
++	// QAccessibleInterface.
++	void *interface_cast(QAccessible::InterfaceType type) override;
++
++	// QAccessibleActionInterface.
++	QStringList actionNames() const override;
++	void doAction(const QString &actionName) override;
++	QStringList keyBindingsForAction(
++		const QString &actionName) const override;
++
++	// QAccessibleValueInterface.
++	QVariant currentValue() const override;
++	void setCurrentValue(const QVariant &value) override;
++	QVariant maximumValue() const override;
++	QVariant minimumValue() const override;
++	QVariant minimumStepSize() const override;
++
+ private:
+ 	// The row this cell currently belongs to, resolved from the parent row
+ 	// identity the same way as Item::currentIndex(), so a retained cell
+diff --git a/ui/accessible/ui_accessible_widget.cpp b/ui/accessible/ui_accessible_widget.cpp
+index d85c78f..383b6fb 100644
+--- a/ui/accessible/ui_accessible_widget.cpp
++++ b/ui/accessible/ui_accessible_widget.cpp
+@@ -99,6 +99,10 @@ void *Widget::interface_cast(QAccessible::InterfaceType type) {
+ 		&& rp()->accessibilityOrientation().has_value()) {
+ 		return static_cast<QAccessibleAttributesInterface*>(this);
+ 	}
++	if (type == QAccessible::ValueInterface
++		&& rp()->accessibilityHasValueInterface()) {
++		return static_cast<QAccessibleValueInterface*>(this);
++	}
+ 	return QAccessibleWidget::interface_cast(type);
+ }
+ 
+@@ -223,6 +227,9 @@ QAccessibleInterface* Widget::focusChild() const {
+ 			if (const auto iface = rp()->accessibilityChildInterface(i)) {
+ 				const auto s = iface->state();
+ 				if (s.focused || s.active) {
++					if (const auto sub = iface->focusChild()) {
++						return sub;
++					}
+ 					return iface;
+ 				}
+ 			}
+@@ -391,4 +398,23 @@ QVariant Widget::attributeValue(QAccessible::Attribute key) const {
+ 	return QVariant();
+ }
+ 
++QVariant Widget::currentValue() const {
++	return rp()->accessibilityCurrentValue();
++}
++
++void Widget::setCurrentValue(const QVariant &value) {
++}
++
++QVariant Widget::maximumValue() const {
++	return rp()->accessibilityMaximumValue();
++}
++
++QVariant Widget::minimumValue() const {
++	return rp()->accessibilityMinimumValue();
++}
++
++QVariant Widget::minimumStepSize() const {
++	return rp()->accessibilityMinimumStepSize();
++}
++
+ } // namespace Ui::Accessible
+diff --git a/ui/accessible/ui_accessible_widget.h b/ui/accessible/ui_accessible_widget.h
+index a7de7b4..02b590c 100644
+--- a/ui/accessible/ui_accessible_widget.h
++++ b/ui/accessible/ui_accessible_widget.h
+@@ -17,7 +17,8 @@ namespace Ui::Accessible {
+ class Widget
+ 	: public QAccessibleWidget
+ 	, public QAccessibleSelectionInterface
+-	, public QAccessibleAttributesInterface {
++	, public QAccessibleAttributesInterface
++	, public QAccessibleValueInterface {
+ public:
+ 	explicit Widget(not_null<RpWidget*> widget);
+ 
+@@ -66,6 +67,14 @@ public:
+ 	QList<QAccessible::Attribute> attributeKeys() const override;
+ 	QVariant attributeValue(QAccessible::Attribute key) const override;
+ 
++	// Value. Exposed (via interface_cast) only when the widget reports
++	// accessibilityHasValueInterface().
++	QVariant currentValue() const override;
++	void setCurrentValue(const QVariant &value) override;
++	QVariant maximumValue() const override;
++	QVariant minimumValue() const override;
++	QVariant minimumStepSize() const override;
++
+ };
+ 
+ } // namespace Ui::Accessible
+diff --git a/ui/rp_widget.cpp b/ui/rp_widget.cpp
+index ddff609..e7faae3 100644
+--- a/ui/rp_widget.cpp
++++ b/ui/rp_widget.cpp
+@@ -376,6 +376,11 @@ auto RpWidgetWrap::eventStreams() const -> EventStreams& {
+ void AccessibilityState::writeTo(QAccessible::State &state) {
+ 	state.checkable = checkable ? 1 : 0;
+ 	state.checked = checked ? 1 : 0;
++	if (disabled) {
++		state.disabled = 1;
++	}
++	state.expandable = expandable ? 1 : 0;
++	state.expanded = expanded ? 1 : 0;
+ 	state.extSelectable = extSelectable ? 1 : 0;
+ 	state.multiSelectable = multiSelectable ? 1 : 0;
+ 	state.pressed = pressed ? 1 : 0;
+@@ -424,6 +429,10 @@ Qt::FocusPolicy RpWidget::accessibilityFocusPolicy() {
+ 		|| (role == QAccessible::Role::ButtonMenu)
+ 		|| (role == QAccessible::Role::Link)
+ 		|| (role == QAccessible::Role::CheckBox)
++		|| (role == QAccessible::Role::RadioButton)
++		|| (role == QAccessible::Role::PageTab)
++		|| (role == QAccessible::Role::SpinBox)
++		|| (role == QAccessible::Role::ComboBox)
+ #if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0) || defined(QT_ACCESSIBLE_SWITCH_ROLE)
+ 		|| (role == QAccessible::Role::Switch)
+ #endif
+@@ -459,6 +468,22 @@ QRect RpWidget::accessibilityChildRect(int index) const {
+ 	return QRect();
+ }
+ 
++bool RpWidget::accessibilityChildHasValue(int index) const {
++	return false;
++}
++
++double RpWidget::accessibilityChildCurrentValue(int index) const {
++	return 0.;
++}
++
++double RpWidget::accessibilityChildMinimumValue(int index) const {
++	return 0.;
++}
++
++double RpWidget::accessibilityChildMaximumValue(int index) const {
++	return 100.;
++}
++
+ int RpWidget::accessibilityChildColumnCount(int row) const {
+ 	return 0;
+ }
+@@ -467,6 +492,24 @@ QAccessible::Role RpWidget::accessibilityChildSubItemRole() const {
+ 	return QAccessible::StaticText;
+ }
+ 
++QAccessible::Role RpWidget::accessibilityChildSubItemRoleAt(
++		int row,
++		int column) const {
++	return accessibilityChildSubItemRole();
++}
++
++QAccessible::State RpWidget::accessibilityChildSubItemState(
++		int row,
++		int column) const {
++	return QAccessible::State();
++}
++
++QRect RpWidget::accessibilityChildSubItemRect(
++		int row,
++		int column) const {
++	return accessibilityChildRect(row);
++}
++
+ QString RpWidget::accessibilityChildSubItemName(int row, int column) const {
+ 	return QString();
+ }
+@@ -475,6 +518,59 @@ QString RpWidget::accessibilityChildSubItemValue(int row, int column) const {
+ 	return QString();
+ }
+ 
++bool RpWidget::accessibilityChildSubItemHasValue(
++		int row,
++		int column) const {
++	return false;
++}
++
++double RpWidget::accessibilityChildSubItemCurrentValue(
++		int row,
++		int column) const {
++	return 0.;
++}
++
++bool RpWidget::accessibilityChildSubItemSupportsActions(
++		int row,
++		int column) const {
++	return false;
++}
++
++void RpWidget::accessibilityChildSubItemSetFocus(
++		quintptr identity,
++		int column) {
++}
++
++void RpWidget::accessibilityChildSubItemActivate(
++		quintptr identity,
++		int column) {
++}
++
++void RpWidget::accessibilityChildSubItemFocused(int row, int column) {
++	if (const auto iface = QAccessible::queryAccessibleInterface(this)) {
++		if (const auto rowIface = iface->child(row)) {
++			if (const auto subIface = rowIface->child(column)) {
++				QAccessibleEvent event(subIface, QAccessible::Focus);
++				QAccessible::updateAccessibility(&event);
++			}
++		}
++	}
++}
++
++void RpWidget::accessibilityChildSubItemValueChanged(int row, int column) {
++	if (const auto iface = QAccessible::queryAccessibleInterface(this)) {
++		if (const auto rowIface = iface->child(row)) {
++			if (const auto subIface = rowIface->child(column)) {
++				const auto value = accessibilityChildSubItemHasValue(row, column)
++					? QVariant(accessibilityChildSubItemCurrentValue(row, column))
++					: QVariant(accessibilityChildSubItemValue(row, column));
++				QAccessibleValueChangeEvent event(subIface, value);
++				QAccessible::updateAccessibility(&event);
++			}
++		}
++	}
++}
++
+ void RpWidget::accessibilityChildNameChanged(int index) {
+ 	QAccessibleEvent event(this, QAccessible::NameChanged);
+ 	event.setChild(index);
+@@ -488,6 +584,17 @@ void RpWidget::accessibilityChildDescriptionChanged(int index) {
+ }
+ 
+ void RpWidget::accessibilityChildValueChanged(int index) {
++	if (accessibilityChildHasValue(index)) {
++		if (const auto iface = QAccessible::queryAccessibleInterface(this)) {
++			if (const auto childIface = iface->child(index)) {
++				QAccessibleValueChangeEvent event(
++					childIface,
++					accessibilityChildCurrentValue(index));
++				QAccessible::updateAccessibility(&event);
++				return;
++			}
++		}
++	}
+ 	QAccessibleEvent event(this, QAccessible::ValueChanged);
+ 	event.setChild(index);
+ 	QAccessible::updateAccessibility(&event);
+@@ -543,7 +650,8 @@ void RpWidget::accessibilityChildShowMenu(quintptr identity) {
+ }
+ 
+ QString RpWidget::accessibilityName() {
+-	return QWidget::accessibleName();
++	const auto name = QWidget::accessibleName();
++	return name.isEmpty() ? QWidget::toolTip() : name;
+ }
+ 
+ void RpWidget::accessibilityNameChanged() {
+@@ -576,10 +684,34 @@ QString RpWidget::accessibilityValue() const {
+ }
+ 
+ void RpWidget::accessibilityValueChanged() {
+-	QAccessibleValueChangeEvent event(this, accessibilityValue());
++	QAccessibleValueChangeEvent event(
++		this,
++		accessibilityHasValueInterface()
++			? QVariant(accessibilityCurrentValue())
++			: QVariant(accessibilityValue()));
+ 	QAccessible::updateAccessibility(&event);
+ }
+ 
++bool RpWidget::accessibilityHasValueInterface() const {
++	return false;
++}
++
++double RpWidget::accessibilityCurrentValue() const {
++	return 0.;
++}
++
++double RpWidget::accessibilityMinimumValue() const {
++	return 0.;
++}
++
++double RpWidget::accessibilityMaximumValue() const {
++	return 100.;
++}
++
++double RpWidget::accessibilityMinimumStepSize() const {
++	return 1.;
++}
++
+ QStringList RpWidget::accessibilityActionNames() {
+ 	return QStringList();
+ }
+diff --git a/ui/rp_widget.h b/ui/rp_widget.h
+index 824134c..86ab3a1 100644
+--- a/ui/rp_widget.h
++++ b/ui/rp_widget.h
+@@ -386,6 +386,9 @@ private:
+ struct AccessibilityState {
+ 	bool checkable : 1 = false;
+ 	bool checked : 1 = false;
++	bool disabled : 1 = false;
++	bool expandable : 1 = false;
++	bool expanded : 1 = false;
+ 	bool extSelectable : 1 = false;
+ 	bool multiSelectable : 1 = false;
+ 	bool pressed : 1 = false;
+@@ -431,6 +434,11 @@ public:
+ 	void accessibilityStateChanged(AccessibilityState changes);
+ 	[[nodiscard]] virtual QString accessibilityValue() const;
+ 	void accessibilityValueChanged();
++	[[nodiscard]] virtual bool accessibilityHasValueInterface() const;
++	[[nodiscard]] virtual double accessibilityCurrentValue() const;
++	[[nodiscard]] virtual double accessibilityMinimumValue() const;
++	[[nodiscard]] virtual double accessibilityMaximumValue() const;
++	[[nodiscard]] virtual double accessibilityMinimumStepSize() const;
+ 	[[nodiscard]] virtual QStringList accessibilityActionNames();
+ 	virtual void accessibilityDoAction(const QString &name);
+ 	[[nodiscard]] virtual int accessibilityChildCount() const;
+@@ -473,10 +481,40 @@ public:
+ 		int index) const;
+ 
+ 	[[nodiscard]] virtual QRect accessibilityChildRect(int index) const;
++	[[nodiscard]] virtual bool accessibilityChildHasValue(int index) const;
++	[[nodiscard]] virtual double accessibilityChildCurrentValue(int index) const;
++	[[nodiscard]] virtual double accessibilityChildMinimumValue(int index) const;
++	[[nodiscard]] virtual double accessibilityChildMaximumValue(int index) const;
+ 	[[nodiscard]] virtual int accessibilityChildColumnCount(int row) const;
+ 	[[nodiscard]] virtual QAccessible::Role accessibilityChildSubItemRole() const;
++	[[nodiscard]] virtual QAccessible::Role accessibilityChildSubItemRoleAt(
++		int row,
++		int column) const;
++	[[nodiscard]] virtual QAccessible::State accessibilityChildSubItemState(
++		int row,
++		int column) const;
++	[[nodiscard]] virtual QRect accessibilityChildSubItemRect(
++		int row,
++		int column) const;
+ 	[[nodiscard]] virtual QString accessibilityChildSubItemName(int row, int column) const;
+ 	[[nodiscard]] virtual QString accessibilityChildSubItemValue(int row, int column) const;
++	[[nodiscard]] virtual bool accessibilityChildSubItemHasValue(
++		int row,
++		int column) const;
++	[[nodiscard]] virtual double accessibilityChildSubItemCurrentValue(
++		int row,
++		int column) const;
++	[[nodiscard]] virtual bool accessibilityChildSubItemSupportsActions(
++		int row,
++		int column) const;
++	virtual void accessibilityChildSubItemSetFocus(
++		quintptr identity,
++		int column);
++	virtual void accessibilityChildSubItemActivate(
++		quintptr identity,
++		int column);
++	void accessibilityChildSubItemFocused(int row, int column);
++	void accessibilityChildSubItemValueChanged(int row, int column);
+ 
+ 	// Announces a child as the one holding accessible focus. Meant for a
+ 	// browse position that moves while keyboard focus stays put - arrow keys
+diff --git a/ui/text/text.cpp b/ui/text/text.cpp
+index 44d45db..a92033c 100644
+--- a/ui/text/text.cpp
++++ b/ui/text/text.cpp
+@@ -809,6 +809,52 @@ const ClickHandlerPtr &String::linkByIndex(uint16 index) const {
+ 		: kEmpty;
+ }
+ 
++auto String::collectLinks() const -> std::vector<AccessibleLink> {
++	auto result = std::vector<AccessibleLink>();
++	if (!_extended || _extended->links.empty()) {
++		return result;
++	}
++	auto currentIndex = uint16(0);
++	auto currentFrom = uint16(0);
++	auto currentTo = uint16(0);
++	const auto flush = [&] {
++		if (!currentIndex || currentTo <= currentFrom) {
++			currentIndex = 0;
++			return;
++		}
++		if (const auto &handler = linkByIndex(currentIndex)) {
++			const auto len = currentTo - currentFrom;
++			auto linkText = _text.mid(currentFrom, len).trimmed();
++			result.push_back({
++				.text = std::move(linkText),
++				.handler = handler,
++				.type = handler->getTextEntity().type,
++			});
++		}
++		currentIndex = 0;
++	};
++	const auto count = int(_blocks.size());
++	for (auto i = 0; i != count; ++i) {
++		const auto index = _blocks[i]->linkIndex();
++		const auto pos = _blocks[i]->position();
++		const auto end = (i + 1 < count)
++			? _blocks[i + 1]->position()
++			: uint16(_text.size());
++		if (index != currentIndex) {
++			flush();
++			if (index > 0) {
++				currentIndex = index;
++				currentFrom = pos;
++				currentTo = end;
++			}
++		} else if (currentIndex > 0) {
++			currentTo = end;
++		}
++	}
++	flush();
++	return result;
++}
++
+ TextSelection String::linkRangeFor(const ClickHandlerPtr &link) const {
+ 	if (!_extended || !link) {
+ 		return {};
+diff --git a/ui/text/text.h b/ui/text/text.h
+index b3130bd..66bf869 100644
+--- a/ui/text/text.h
++++ b/ui/text/text.h
+@@ -527,6 +527,13 @@ public:
+ 
+ 	[[nodiscard]] int lineHeight() const;
+ 
++	struct AccessibleLink {
++		QString text;
++		ClickHandlerPtr handler;
++		EntityType type = EntityType::Invalid;
++	};
++	[[nodiscard]] std::vector<AccessibleLink> collectLinks() const;
++
+ 	[[nodiscard]] TextSelection linkRangeFor(
+ 		const ClickHandlerPtr &link) const;
+ 
+diff --git a/ui/toast/toast_widget.cpp b/ui/toast/toast_widget.cpp
+index 433b8f3..9c90853 100644
+--- a/ui/toast/toast_widget.cpp
++++ b/ui/toast/toast_widget.cpp
+@@ -219,6 +219,15 @@ Content::Content(
+ , _staticPadding(staticPadding)
+ , _extraPadding(QMargins()) {
+ 	show();
++	if (!_accessibleText.isEmpty()) {
++		InvokeQueued(this, [=] {
++			if (!_announced && isVisible()) {
++				_announced = true;
++				QAccessibleEvent event(this, QAccessible::Alert);
++				QAccessible::updateAccessibility(&event);
++			}
++		});
++	}
+ }
+ 
+ void Content::setBody(object_ptr<RpWidget> body) {
+@@ -405,6 +414,7 @@ Widget::Widget(QWidget *parent, Config &&config)
+ 	? std::move(config.addToAttachSide)
+ 	: rpl::single(0))
+ , _content(MakeContent(this, config))
++, _accessibleText(ComputeText(config).text)
+ , _adaptive(config.adaptive) {
+ 	if (HasLinksOrSpoilers(config.text) || config.acceptinput) {
+ 		setMouseTracking(true);
+@@ -424,6 +434,15 @@ Widget::Widget(QWidget *parent, Config &&config)
+ 	}, lifetime());
+ 
+ 	show();
++	if (!_accessibleText.isEmpty()) {
++		InvokeQueued(this, [=] {
++			if (!_announced && isVisible()) {
++				_announced = true;
++				QAccessibleEvent event(this, QAccessible::Alert);
++				QAccessible::updateAccessibility(&event);
++			}
++		});
++	}
+ }
+ 
+ void Widget::parentResized() {
+diff --git a/ui/toast/toast_widget.h b/ui/toast/toast_widget.h
+index 7a877d5..478f286 100644
+--- a/ui/toast/toast_widget.h
++++ b/ui/toast/toast_widget.h
+@@ -20,6 +20,13 @@ public:
+ 	// shownLevel=1 completely visible, shownLevel=0 completely invisible
+ 	void setShownLevel(float64 shownLevel);
+ 
++	QAccessible::Role accessibilityRole() override {
++		return QAccessible::Role::AlertMessage;
++	}
++	QString accessibilityName() override {
++		return _accessibleText;
++	}
++
+ 	void parentResized();
+ 
+ private:
+@@ -43,6 +50,9 @@ private:
+ 	object_ptr<RpWidget> _content;
+ 	Fn<void(float64)> _updateShownGeometry;
+ 
++	QString _accessibleText;
++	bool _announced = false;
++
+ 	bool _childrenPaintDisabled : 1 = false;
+ 	bool _childrenPaintRestoreScheduled : 1 = false;
+ 	bool _adaptive : 1 = false;
+diff --git a/ui/widgets/buttons.cpp b/ui/widgets/buttons.cpp
+index efd3151..b2d4be9 100644
+--- a/ui/widgets/buttons.cpp
++++ b/ui/widgets/buttons.cpp
+@@ -932,10 +932,12 @@ bool SettingsButton::toggled() const {
+ }
+ 
+ AccessibilityState SettingsButton::accessibilityState() const {
+-	if (!_toggle) {
+-		return {};
++	auto result = RippleButton::accessibilityState();
++	if (_toggle) {
++		result.checkable = true;
++		result.checked = _toggle->checked();
+ 	}
+-	return { .checkable = true, .checked = _toggle->checked() };
++	return result;
+ }
+ 
+ void SettingsButton::setToggleLocked(bool locked) {
+diff --git a/ui/widgets/buttons.h b/ui/widgets/buttons.h
+index 1b65178..e87bc49 100644
+--- a/ui/widgets/buttons.h
++++ b/ui/widgets/buttons.h
+@@ -150,7 +150,8 @@ public:
+ 	void setTextTransform(RoundButtonTextTransform transform);
+ 
+ 	QString accessibilityName() override {
+-		return _textFull.current().text;
++		const auto text = _textFull.current().text;
++		return text.isEmpty() ? RippleButton::accessibilityName() : text;
+ 	}
+ 
+ 	[[nodiscard]] const style::RoundButton &st() const {
+@@ -316,13 +317,18 @@ public:
+ 	~SettingsButton();
+ 
+ 	QString accessibilityName() override {
+-		return _text.toString();
++		const auto text = _text.toString();
++		return text.isEmpty() ? RippleButton::accessibilityName() : text;
+ 	}
+ 	AccessibilityState accessibilityState() const override;
+ #if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0) || defined(QT_ACCESSIBLE_SWITCH_ROLE)
+ 	QAccessible::Role accessibilityRole() override {
+ 		return _toggle ? QAccessible::Role::Switch : QAccessible::Role::Button;
+ 	}
++#else
++	QAccessible::Role accessibilityRole() override {
++		return _toggle ? QAccessible::Role::CheckBox : QAccessible::Role::Button;
++	}
+ #endif
+ 
+ 	SettingsButton *toggleOn(
+diff --git a/ui/widgets/pill_tabs.cpp b/ui/widgets/pill_tabs.cpp
+index 68aa17d..60f5802 100644
+--- a/ui/widgets/pill_tabs.cpp
++++ b/ui/widgets/pill_tabs.cpp
+@@ -6,13 +6,62 @@
+ //
+ #include "ui/widgets/pill_tabs.h"
+ 
++#include "ui/abstract_button.h"
+ #include "ui/widgets/buttons.h"
+ #include "ui/qt_object_factory.h"
+ #include "ui/painter.h"
+ #include "ui/rect.h"
+ #include "styles/style_widgets.h"
+ 
++#include <QtGui/QtEvents>
++
+ namespace Ui {
++namespace {
++
++class PillTabButton final : public AbstractButton {
++public:
++	PillTabButton(
++		QWidget *parent,
++		int index,
++		Fn<int()> activeIndex,
++		Fn<void(int)> moveFocus)
++	: AbstractButton(parent)
++	, _index(index)
++	, _activeIndex(std::move(activeIndex))
++	, _moveFocus(std::move(moveFocus)) {
++		setIsPageTab(true);
++	}
++
++	AccessibilityState accessibilityState() const override {
++		auto result = AbstractButton::accessibilityState();
++		result.selectable = true;
++		result.selected = (_activeIndex() == _index);
++		return result;
++	}
++
++protected:
++	void keyPressEvent(QKeyEvent *e) override {
++		const auto key = e->key();
++		if (key == Qt::Key_Left) {
++			_moveFocus(-1);
++			e->accept();
++			return;
++		} else if (key == Qt::Key_Right) {
++			_moveFocus(1);
++			e->accept();
++			return;
++		}
++		AbstractButton::keyPressEvent(e);
++	}
++
++private:
++	int _index = 0;
++	Fn<int()> _activeIndex;
++	Fn<void(int)> _moveFocus;
++
++};
++
++} // namespace
+ 
+ PillTabs::PillTabs(
+ 	QWidget *parent,
+@@ -61,7 +110,14 @@ void PillTabs::setActiveIndex(int index) {
+ 		targetPos,
+ 		_st.duration,
+ 		anim::easeOutQuint);
++	const auto previousIndex = _activeIndex;
+ 	_activeIndex = index;
++	if (previousIndex >= 0 && previousIndex < int(_buttons.size())) {
++		_buttons[previousIndex]->accessibilityStateChanged({ .selected = true });
++	}
++	if (_activeIndex >= 0 && _activeIndex < int(_buttons.size())) {
++		_buttons[_activeIndex]->accessibilityStateChanged({ .selected = true });
++	}
+ 	_activeIndexChanges.fire_copy(index);
+ }
+ 
+@@ -91,11 +147,27 @@ rpl::producer<int> PillTabs::activeIndexChanges() const {
+ 
+ void PillTabs::setupButtons() {
+ 	const auto count = int(_labels.size());
++	_buttons.reserve(count);
+ 	for (auto i = 0; i < count; ++i) {
+-		const auto btn = CreateChild<AbstractButton>(this);
++		const auto btn = CreateChild<PillTabButton>(
++			this,
++			i,
++			[=] { return _activeIndex; },
++			[=](int delta) {
++				if (count <= 0) {
++					return;
++				}
++				const auto next = (i + delta + count) % count;
++				setActiveIndex(next);
++				if (next >= 0 && next < int(_buttons.size())) {
++					_buttons[next]->setFocus(Qt::TabFocusReason);
++				}
++			});
++		btn->setAccessibleName(_labels[i]);
+ 		btn->setClickedCallback([=] {
+ 			setActiveIndex(i);
+ 		});
++		_buttons.push_back(btn);
+ 		sizeValue(
+ 		) | rpl::on_next([=](QSize size) {
+ 			const auto inner = Rect(size) - _shadowMargins;
+diff --git a/ui/widgets/pill_tabs.h b/ui/widgets/pill_tabs.h
+index 0250517..f75338c 100644
+--- a/ui/widgets/pill_tabs.h
++++ b/ui/widgets/pill_tabs.h
+@@ -10,6 +10,8 @@
+ #include "ui/widgets/shadow.h"
+ #include "ui/effects/animations.h"
+ 
++#include <vector>
++
+ namespace style {
+ struct BoxShadow;
+ struct PillTabs;
+@@ -21,6 +23,8 @@ extern const style::PillTabs &defaultPillTabs;
+ 
+ namespace Ui {
+ 
++class AbstractButton;
++
+ class PillTabs final : public RpWidget {
+ public:
+ 	PillTabs(
+@@ -29,6 +33,10 @@ public:
+ 		int activeIndex = 0,
+ 		const style::PillTabs &st = st::defaultPillTabs);
+ 
++	QAccessible::Role accessibilityRole() override {
++		return QAccessible::Role::PageTabList;
++	}
++
+ 	void setActiveIndex(int index);
+ 	void setShowProgress(float64 progress, float64 opacity);
+ 	void setShadow(const style::BoxShadow &st);
+@@ -42,6 +50,7 @@ private:
+ 
+ 	const style::PillTabs &_st;
+ 	std::vector<QString> _labels;
++	std::vector<not_null<AbstractButton*>> _buttons;
+ 	int _activeIndex = 0;
+ 	float64 _showProgress = 1.;
+ 	float64 _showOpacity = 1.;
+diff --git a/ui/widgets/tooltip.cpp b/ui/widgets/tooltip.cpp
+index 6b55d38..abd52b3 100644
+--- a/ui/widgets/tooltip.cpp
++++ b/ui/widgets/tooltip.cpp
+@@ -583,6 +583,12 @@ void InstallTooltip(
+ 		widget,
+ 		std::move(text));
+ 
++	if (widget->QWidget::accessibleName().isEmpty()) {
++		if (const auto tip = shower->tooltipText(); !tip.isEmpty()) {
++			widget->setAccessibleName(tip);
++		}
++	}
++
+ 	widget->events() | rpl::on_next([=](not_null<QEvent*> e) {
+ 		if (e->type() == QEvent::Enter) {
+ 			Tooltip::Show(1000, shower);

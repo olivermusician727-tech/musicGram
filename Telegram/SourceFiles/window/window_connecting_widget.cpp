@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/buttons.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
+#include "window/window_accessible_announcer.h"
 
 #include "styles/style_window.h"
 
@@ -363,10 +364,27 @@ void ConnectionState::refreshState() {
 }
 
 void ConnectionState::applyState(const State &state) {
+	const auto previousType = _state.type;
 	const auto newLayout = computeLayout(state);
 	const auto guard = gsl::finally([&] { updateWidth(); });
 
 	_state = state;
+	if (previousType != state.type) {
+		if (state.type == State::Type::Connecting) {
+			AnnounceAccessibleAlert(_parent, tr::lng_connecting(tr::now));
+		} else if (state.type == State::Type::Waiting) {
+			AnnounceAccessibleAlert(
+				_parent,
+				tr::lng_reconnecting(
+					tr::now,
+					lt_count,
+					state.waitTillRetry));
+		} else if (state.type == State::Type::Connected
+			&& (previousType == State::Type::Connecting
+				|| previousType == State::Type::Waiting)) {
+			AnnounceAccessibleAlert(_parent, u"Connected"_q);
+		}
+	}
 	if (_currentLayout.visible != newLayout.visible) {
 		changeVisibilityWithLayout(newLayout);
 		return;

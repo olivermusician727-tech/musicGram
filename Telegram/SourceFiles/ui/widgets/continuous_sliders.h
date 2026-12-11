@@ -61,6 +61,15 @@ public:
 	QAccessible::Role accessibilityRole() override {
 		return QAccessible::Role::Slider;
 	}
+	AccessibilityState accessibilityState() const override {
+		return { .disabled = _disabled };
+	}
+	bool accessibilityHasValueInterface() const override {
+		return true;
+	}
+	double accessibilityCurrentValue() const override {
+		return std::clamp(base::SafeRound(_value * 100.), 0., 100.);
+	}
 
 	QString accessibilityValue() const override {
 		const auto rounded = int(base::SafeRound(_value * 100.));

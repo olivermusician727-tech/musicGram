@@ -219,6 +219,7 @@ void SetupSendAsButton(
 	const auto current = button->lifetime().make_state<
 		rpl::variable<PeerData*>
 	>(std::move(active));
+	button->setAccessibleName(tr::lng_send_as_title(tr::now));
 	button->setClickedCallback([=, &st] {
 		const auto peer = current->current();
 		if (!peer) {
@@ -304,6 +305,7 @@ void SetupSendAsButton(
 	const auto peer = videoStream->peer();
 	const auto type = Main::SendAsType::VideoStream;
 	const auto key = Main::SendAsKey{ peer, type };
+	button->setAccessibleName(tr::lng_send_as_title(tr::now));
 	button->setClickedCallback([=, &st] {
 		const auto session = &peer->session();
 		const auto &list = session->sendAsPeers().list(key);

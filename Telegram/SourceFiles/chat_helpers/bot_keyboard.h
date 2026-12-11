@@ -64,12 +64,27 @@ public:
 
 	rpl::producer<Bot::SendCommandRequest> sendCommandRequests() const;
 
+	QAccessible::Role accessibilityRole() const override;
+	Qt::FocusPolicy accessibilityFocusPolicy() override;
+	int accessibilityChildCount() const override;
+	QString accessibilityChildName(int index) const override;
+	QAccessible::State accessibilityChildState(int index) const override;
+	QAccessible::Role accessibilityChildRole() const override;
+	QRect accessibilityChildRect(int index) const override;
+	bool accessibilityChildSupportsActions(int index) const override;
+	quintptr accessibilityChildIdentity(int index) const override;
+	int accessibilityChildIndexByIdentity(quintptr identity) const override;
+	void accessibilityChildSetFocus(quintptr identity) override;
+	void accessibilityChildActivate(quintptr identity) override;
+
 	~BotKeyboard();
 
 protected:
 	int resizeGetHeight(int newWidth) override;
 
 	void paintEvent(QPaintEvent *e) override;
+	void focusInEvent(QFocusEvent *e) override;
+	void keyPressEvent(QKeyEvent *e) override;
 	void mousePressEvent(QMouseEvent *e) override;
 	void mouseMoveEvent(QMouseEvent *e) override;
 	void mouseReleaseEvent(QMouseEvent *e) override;
@@ -81,12 +96,16 @@ private:
 
 	void updateStyle(int newWidth);
 	void clearSelection();
+	[[nodiscard]] std::vector<ReplyKeyboard::AccessibleButton> accessibleButtons() const;
+	void setAccessibilityFocusedButton(int index);
+	void activateAccessibleButton(int index);
 
 	const not_null<Window::SessionController*> _controller;
 	FullMsgId _wasForMsgId;
 	QString _placeholder;
 	int _height = 0;
 	int _maxOuterHeight = 0;
+	int _accessibilityFocusedIndex = -1;
 	bool _maximizeSize = false;
 	bool _singleUse = false;
 	bool _forceReply = false;

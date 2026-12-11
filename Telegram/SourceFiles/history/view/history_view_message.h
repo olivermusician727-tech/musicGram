@@ -317,6 +317,10 @@ public:
 	void requestRichPageRepaint(QRect articleRect) const;
 	void requestRichPageRelayout(QRect articleRect);
 
+	[[nodiscard]] ClickHandlerPtr commentsButtonLink() const override;
+	[[nodiscard]] QString commentsButtonText() const override;
+	[[nodiscard]] QRect commentsButtonGeometry() const override;
+
 private:
 	struct CommentsButton;
 	struct LinkRipple;

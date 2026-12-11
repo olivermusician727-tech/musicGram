@@ -174,6 +174,10 @@ public:
 	virtual QString elementAuthorRank(not_null<const Element*> view) = 0;
 	virtual bool elementHideTopicButton(not_null<const Element*> view) = 0;
 	virtual GramReadLine *elementGramReadLine() = 0;
+	virtual void elementTransferProgressChanged(
+		not_null<const Element*> view,
+		int percent) {
+	}
 	virtual Api::ReadMetricTag elementReadMetricTag(
 		not_null<HistoryItem*> item);
 
@@ -247,6 +251,9 @@ public:
 	QString elementAuthorRank(not_null<const Element*> view) override;
 	bool elementHideTopicButton(not_null<const Element*> view) override;
 	GramReadLine *elementGramReadLine() override;
+	void elementTransferProgressChanged(
+		not_null<const Element*> view,
+		int percent) override;
 
 };
 
@@ -754,6 +761,19 @@ public:
 
 	[[nodiscard]] ClickHandlerPtr fromPhotoLink() const {
 		return fromLink();
+	}
+	[[nodiscard]] Reactions::InlineList *reactionsList() const {
+		return _reactions.get();
+	}
+	[[nodiscard]] std::vector<Ui::Text::String::AccessibleLink> collectTextLinks() const;
+	[[nodiscard]] virtual ClickHandlerPtr commentsButtonLink() const {
+		return nullptr;
+	}
+	[[nodiscard]] virtual QString commentsButtonText() const {
+		return QString();
+	}
+	[[nodiscard]] virtual QRect commentsButtonGeometry() const {
+		return QRect();
 	}
 
 	[[nodiscard]] bool markSponsoredViewed(int shownFromTop) const;

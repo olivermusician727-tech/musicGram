@@ -379,6 +379,7 @@ void TopBarSuggestionContent::setRightIcon(RightIcon icon) {
 			this,
 			st::dialogsCancelSearchInPeer);
 		const auto rightHide = _rightHide.get();
+		rightHide->setAccessibleName(tr::lng_close(tr::now));
 		sizeValue() | rpl::filter_size(
 		) | rpl::on_next([=](const QSize &s) {
 			const auto &button = st::dialogsCancelSearchInPeer;

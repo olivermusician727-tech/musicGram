@@ -1288,6 +1288,31 @@ void ReplyKeyboard::clickHandlerPressedChanged(
 	}
 }
 
+std::vector<ReplyKeyboard::AccessibleButton> ReplyKeyboard::collectAccessibleButtons() const {
+	auto result = std::vector<AccessibleButton>();
+	for (auto y = 0, rowsCount = int(_rows.size()); y != rowsCount; ++y) {
+		for (auto x = 0, count = int(_rows[y].size()); x != count; ++x) {
+			const auto &button = _rows[y][x];
+			if (!button.link || button.rect.isEmpty() || (button.rect.x() + button.rect.width() > _width)) {
+				continue;
+			}
+			auto label = !button.textWithoutIcon.isEmpty()
+				? button.textWithoutIcon.toString()
+				: button.text.toString();
+			label.replace(QChar::ObjectReplacementCharacter, QChar());
+			label = label.trimmed();
+			result.push_back({
+				.text = std::move(label),
+				.rect = button.rect,
+				.link = button.link,
+				.row = y,
+				.column = x,
+			});
+		}
+	}
+	return result;
+}
+
 void ReplyKeyboard::clearSelection() {
 	for (auto &row : _rows) {
 		for (auto &button : row) {
