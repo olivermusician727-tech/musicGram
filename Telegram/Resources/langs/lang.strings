@@ -8972,6 +8972,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_sr_news_expand" = "Expand all posts";
 "lng_sr_news_collapse" = "Collapse all posts";
 "lng_sr_close_panel" = "Close panel";
+"lng_sr_accounts_list" = "Accounts";
+"lng_sr_inaccessible_show" = "Show inaccessible chats";
+"lng_sr_inaccessible_hide" = "Hide inaccessible chats";
+"lng_sr_biometric_unlock" = "Unlock with biometrics";
+"lng_sr_proxy_actions" = "Proxy actions";
 
 "lng_ai_compose_title" = "AI Editor";
 "lng_ai_compose_apply" = "Apply";

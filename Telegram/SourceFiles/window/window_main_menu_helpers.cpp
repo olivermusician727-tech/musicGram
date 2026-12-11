@@ -246,11 +246,18 @@ not_null<Ui::SettingsButton*> AddMyChannelsBox(
 					: &st::menuIconGroupsHide;
 			};
 			auto button = object_ptr<Ui::IconButton>(box, st::backgroundSwitchToDark);
+			const auto updateAccessibleName = [=, raw = button.data()] {
+				raw->setAccessibleName(!inaccessibleWrap->toggled()
+					? tr::lng_sr_inaccessible_show(tr::now)
+					: tr::lng_sr_inaccessible_hide(tr::now));
+			};
+			updateAccessibleName();
 			button->setClickedCallback([=, raw = button.data()] {
 				inaccessibleWrap->toggle(
 					!inaccessibleWrap->toggled(),
 					anim::type::normal);
 				raw->setIconOverride(icon(), icon());
+				updateAccessibleName();
 			});
 			button->setIconOverride(icon(), icon());
 			box->addTopButton(std::move(button));

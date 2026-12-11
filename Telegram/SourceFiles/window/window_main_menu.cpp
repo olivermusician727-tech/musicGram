@@ -130,6 +130,17 @@ public:
 		return _rightSkip.value();
 	}
 
+	QAccessible::Role accessibilityRole() override {
+		return QAccessible::Button;
+	}
+	QString accessibilityName() override;
+	Ui::AccessibilityState accessibilityState() const override {
+		auto state = AbstractButton::accessibilityState();
+		state.expandable = true;
+		state.expanded = _toggled;
+		return state;
+	}
+
 private:
 	void paintEvent(QPaintEvent *e) override;
 	void paintUnreadBadge(QPainter &p);
@@ -151,6 +162,13 @@ class MainMenu::ResetScaleButton final : public Ui::AbstractButton {
 public:
 	ResetScaleButton(QWidget *parent);
 
+	QAccessible::Role accessibilityRole() override {
+		return QAccessible::Button;
+	}
+	QString accessibilityName() override {
+		return tr::lng_settings_scale(tr::now) + u": 100%"_q;
+	}
+
 protected:
 	void paintEvent(QPaintEvent *e) override;
 
@@ -163,6 +181,12 @@ MainMenu::ToggleAccountsButton::ToggleAccountsButton(
 	not_null<Main::Account*> current)
 : AbstractButton(parent)
 , _current(current) {
+	_current->session().changes().realtimeNameUpdates(
+		_current->session().user()
+	) | rpl::on_next([=] {
+		accessibilityNameChanged();
+	}, lifetime());
+
 	rpl::single(rpl::empty) | rpl::then(
 		Core::App().unreadBadgeChanges()
 	) | rpl::on_next([=] {
@@ -171,6 +195,7 @@ MainMenu::ToggleAccountsButton::ToggleAccountsButton(
 			validateUnreadBadge();
 			update();
 		}
+		accessibilityNameChanged();
 	}, lifetime());
 
 	auto &settings = Core::App().settings();
@@ -189,8 +214,25 @@ MainMenu::ToggleAccountsButton::ToggleAccountsButton(
 			_toggled ? 1. : 0.,
 			st::slideWrapDuration);
 		validateUnreadBadge();
+		accessibilityStateChanged({ .expanded = true });
+		accessibilityNameChanged();
 	}, lifetime());
 	_toggledAnimation.stop();
+}
+
+QString MainMenu::ToggleAccountsButton::accessibilityName() {
+	const auto user = _current->session().user();
+	auto parts = QStringList();
+	parts.push_back(user->name());
+	const auto unread = OtherAccountsUnreadStateCurrent(_current);
+	if (!unread.allMuted && unread.count > 0) {
+		parts.push_back(tr::lng_sr_chat_unread(
+			tr::now,
+			lt_count,
+			unread.count));
+	}
+	parts.push_back(tr::lng_sr_accounts_list(tr::now));
+	return parts.join(u", "_q);
 }
 
 void MainMenu::ToggleAccountsButton::paintEvent(QPaintEvent *e) {
@@ -588,6 +630,15 @@ void MainMenu::setupArchive() {
 }
 
 void MainMenu::setupUserpicButton() {
+	const auto user = _controller->session().user();
+	const auto updateAccessibleName = [=] {
+		_userpicButton->setAccessibleName(
+			user->name() + u", "_q + tr::lng_sr_accounts_list(tr::now));
+	};
+	updateAccessibleName();
+	_controller->session().changes().realtimeNameUpdates(
+		user
+	) | rpl::on_next(updateAccessibleName, _userpicButton->lifetime());
 	_userpicButton->setClickedCallback([=] { toggleAccounts(); });
 	_userpicButton->show();
 }
@@ -821,6 +872,7 @@ void MainMenu::setupMenu() {
 	)->toggleOn(_nightThemeSwitches.events_starting_with(
 		Window::Theme::IsNightMode()
 	));
+	_nightThemeToggle->setAccessibleName(tr::lng_menu_night_mode(tr::now));
 	_nightThemeToggle->toggledChanges(
 	) | rpl::filter([=](bool night) {
 		return (night != Window::Theme::IsNightMode());

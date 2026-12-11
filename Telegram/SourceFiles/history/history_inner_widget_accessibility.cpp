@@ -44,12 +44,24 @@ QString MessageAccessibilityName(
 
 	QStringList lines;
 
-	const auto omitSender = history->peer->isUser() || history->peer->isSelf();
+	const auto isBroadcast = history->peer->isBroadcast();
+	const auto omitSender = history->peer->isUser()
+		|| history->peer->isSelf()
+		|| isBroadcast;
+	auto usedBroadcastSignature = false;
 	if (!omitSender) {
 		if (item->out()) {
 			lines.push_back(tr::lng_sr_from_me(tr::now));
 		} else if (const auto from = item->displayFrom()) {
 			lines.push_back(from->name());
+		}
+	} else if (isBroadcast && !item->Has<HistoryMessageForwarded>()) {
+		if (const auto signed_ = item->Get<HistoryMessageSigned>()) {
+			const auto author = signed_->author.trimmed();
+			if (!author.isEmpty() && author != history->peer->name()) {
+				lines.push_back(author);
+				usedBroadcastSignature = true;
+			}
 		}
 	}
 
@@ -341,9 +353,11 @@ QString MessageAccessibilityName(
 	if (item->Has<HistoryMessageEdited>()) {
 		statusParts.push_back(tr::lng_edited(tr::now));
 	}
-	if (const auto signed_ = item->Get<HistoryMessageSigned>()) {
-		if (!signed_->author.isEmpty()) {
-			statusParts.push_back(signed_->author);
+	if (!usedBroadcastSignature) {
+		if (const auto signed_ = item->Get<HistoryMessageSigned>()) {
+			if (!signed_->author.isEmpty()) {
+				statusParts.push_back(signed_->author);
+			}
 		}
 	}
 	if (const auto views = item->Get<HistoryMessageViews>()) {
@@ -491,6 +505,17 @@ QString MessageSubItemValue(
 		return {};
 	case MessageSubItem::Sender:
 		if (history->peer->isUser() || history->peer->isSelf()) {
+			return {};
+		}
+		if (history->peer->isBroadcast()) {
+			if (!data->Has<HistoryMessageForwarded>()) {
+				if (const auto signed_ = data->Get<HistoryMessageSigned>()) {
+					const auto author = signed_->author.trimmed();
+					if (!author.isEmpty() && author != history->peer->name()) {
+						return author;
+					}
+				}
+			}
 			return {};
 		}
 		if (data->out()) {

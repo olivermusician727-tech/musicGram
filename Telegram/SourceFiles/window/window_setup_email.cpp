@@ -115,6 +115,7 @@ SetupEmailLockWidget::SetupEmailLockWidget(
 			_backButton = object_ptr<Ui::IconButton>(
 				this,
 				st::introBackButton);
+			_backButton->setAccessibleName(tr::lng_go_back(tr::now));
 			if (session) {
 				session->promoSuggestions().setSetupEmailState(
 					Data::SetupEmailState::SettingUp);
@@ -139,6 +140,7 @@ SetupEmailLockWidget::SetupEmailLockWidget(
 			_backButton = object_ptr<Ui::IconButton>(
 				this,
 				st::introBackButton);
+			_backButton->setAccessibleName(tr::lng_go_back(tr::now));
 			if (session) {
 				_backButton->setClickedCallback([=] {
 					showAccountsMenu();

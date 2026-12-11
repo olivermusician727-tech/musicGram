@@ -197,6 +197,7 @@ void PasscodeLockWidget::setupSystemUnlock() {
 	const auto button = Ui::CreateChild<Ui::IconButton>(
 		_passcode.data(),
 		st::passcodeSystemUnlock);
+	button->setAccessibleName(tr::lng_sr_biometric_unlock(tr::now));
 	if (!Platform::IsWindows()) {
 		using namespace base;
 		_systemUnlockAllowed.value(

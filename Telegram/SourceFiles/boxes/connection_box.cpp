@@ -612,6 +612,12 @@ public:
 	void setChosen(bool selecting, bool chosen, anim::type animated);
 	[[nodiscard]] bool deleted() const;
 
+	QAccessible::Role accessibilityRole() override {
+		return _selecting ? QAccessible::CheckBox : QAccessible::RadioButton;
+	}
+	QString accessibilityName() override;
+	Ui::AccessibilityState accessibilityState() const override;
+
 	rpl::producer<> chooseClicks() const;
 	rpl::producer<> deleteClicks() const;
 	rpl::producer<> restoreClicks() const;
@@ -633,6 +639,7 @@ private:
 		const style::icon *icon)>;
 
 	void setupControls(View &&view);
+	[[nodiscard]] QString statusText() const;
 	int countAvailableWidth() const;
 	void radialAnimationCallback();
 	void paintCheck(QPainter &p);
@@ -828,6 +835,7 @@ void ProxyRow::setChosen(bool selecting, bool chosen, anim::type animated) {
 			_menuToggle->setVisible(!_selecting);
 		}
 	}
+	accessibilityStateChanged({ .checked = true });
 }
 
 bool ProxyRow::deleted() const {
@@ -933,7 +941,71 @@ void ProxyRow::updateFields(View &&view) {
 
 	setPointerCursor(!_view.deleted);
 
+	auto menuActions = QStringList();
+	menuActions.push_back(tr::lng_proxy_menu_edit(tr::now));
+	if (_view.supportsShare) {
+		menuActions.push_back(tr::lng_proxy_edit_share(tr::now));
+	}
+	menuActions.push_back(_view.deleted
+		? tr::lng_proxy_menu_restore(tr::now)
+		: tr::lng_proxy_menu_delete(tr::now));
+	_menuToggle->setAccessibleName(
+		_view.type
+		+ ' '
+		+ endpoint
+		+ u" - "_q
+		+ tr::lng_sr_proxy_actions(tr::now)
+		+ u": "_q
+		+ menuActions.join(u", "_q));
+
+	accessibilityNameChanged();
+	accessibilityStateChanged({ .checked = true, .disabled = true });
+
 	update();
+}
+
+QString ProxyRow::statusText() const {
+	switch (_view.state) {
+	case State::Available:
+		return tr::lng_proxy_available(
+			tr::now,
+			lt_ping,
+			QString::number(_view.ping));
+	case State::Checking:
+		return tr::lng_proxy_checking(tr::now);
+	case State::NotTested:
+		return tr::lng_proxy_not_tested(tr::now);
+	case State::Connecting:
+		return tr::lng_proxy_connecting(tr::now);
+	case State::Online:
+		return tr::lng_proxy_online(tr::now);
+	case State::Unavailable:
+		return tr::lng_proxy_unavailable(tr::now);
+	case State::WaitingForBrowser:
+		return tr::lng_proxy_web_waiting(tr::now);
+	}
+	Unexpected("State in ProxyRow::statusText.");
+}
+
+QString ProxyRow::accessibilityName() {
+	const auto endpoint = _view.web
+		? _view.host
+		: _view.host + ':' + QString::number(_view.port);
+	auto parts = QStringList();
+	parts.push_back(_view.type + ' ' + endpoint);
+	parts.push_back(statusText());
+	if (_view.deleted) {
+		parts.push_back(tr::lng_proxy_menu_delete(tr::now));
+	}
+	return parts.join(u", "_q);
+}
+
+Ui::AccessibilityState ProxyRow::accessibilityState() const {
+	auto result = RippleButton::accessibilityState();
+	result.checkable = true;
+	result.checked = _selecting ? _check.checked() : _view.selected;
+	result.disabled = _view.deleted;
+	return result;
 }
 
 void ProxyRow::radialAnimationCallback() {
@@ -1010,28 +1082,7 @@ void ProxyRow::paintEvent(QPaintEvent *e) {
 			return st::proxyRowStatusFg;
 		}
 	}();
-	const auto status = [&] {
-		switch (_view.state) {
-		case State::Available:
-			return tr::lng_proxy_available(
-				tr::now,
-				lt_ping,
-				QString::number(_view.ping));
-		case State::Checking:
-			return tr::lng_proxy_checking(tr::now);
-		case State::NotTested:
-			return tr::lng_proxy_not_tested(tr::now);
-		case State::Connecting:
-			return tr::lng_proxy_connecting(tr::now);
-		case State::Online:
-			return tr::lng_proxy_online(tr::now);
-		case State::Unavailable:
-			return tr::lng_proxy_unavailable(tr::now);
-		case State::WaitingForBrowser:
-			return tr::lng_proxy_web_waiting(tr::now);
-		}
-		Unexpected("State in ProxyRow::paintEvent.");
-	}();
+	const auto status = statusText();
 	p.setPen(_view.deleted ? st::proxyRowStatusFg : statusFg);
 	p.setFont(st::normalFont);
 
@@ -1316,6 +1367,10 @@ void ProxiesBox::showFinished() {
 
 void ProxiesBox::setupTopButton() {
 	const auto top = addTopButton(st::infoTopBarMenu);
+	top->setAccessibleName(
+		tr::lng_proxy_settings(tr::now)
+		+ u" - "_q
+		+ tr::lng_sr_proxy_actions(tr::now));
 	const auto state = top->lifetime().make_state<TopButtonMenuState>();
 
 	top->setClickedCallback([=] {
