@@ -68,10 +68,10 @@ private:
 	if (!target) {
 		return nullptr;
 	}
-	if (const auto existing = target->findChild<LiveRegionNode*>(
+	if (const auto existing = target->findChild<QWidget*>(
 			u"AccessibleLiveRegion"_q,
 			Qt::FindDirectChildrenOnly)) {
-		return existing;
+		return static_cast<LiveRegionNode*>(existing);
 	}
 	return new LiveRegionNode(target);
 }

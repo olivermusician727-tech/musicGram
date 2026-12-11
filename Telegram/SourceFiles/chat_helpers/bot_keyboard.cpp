@@ -553,7 +553,7 @@ void BotKeyboard::keyPressEvent(QKeyEvent *e) {
 	RpWidget::keyPressEvent(e);
 }
 
-QAccessible::Role BotKeyboard::accessibilityRole() const {
+QAccessible::Role BotKeyboard::accessibilityRole() {
 	return QAccessible::List;
 }
 

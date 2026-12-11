@@ -8,9 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "chat_helpers/bot_command.h"
+#include "history/history_item_components.h"
 #include "ui/widgets/tooltip.h"
-
-class ReplyKeyboard;
 
 namespace style {
 struct BotKeyboardButton;
@@ -64,7 +63,7 @@ public:
 
 	rpl::producer<Bot::SendCommandRequest> sendCommandRequests() const;
 
-	QAccessible::Role accessibilityRole() const override;
+	QAccessible::Role accessibilityRole() override;
 	Qt::FocusPolicy accessibilityFocusPolicy() override;
 	int accessibilityChildCount() const override;
 	QString accessibilityChildName(int index) const override;

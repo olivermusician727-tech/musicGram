@@ -119,63 +119,6 @@ base::options::toggle HideReplyButtonOption({
 	return result;
 }
 
-void Manager::announceAccessibleNotification(
-		const NotificationFields &fields) const {
-	if (Core::App().passcodeLocked()) {
-		return;
-	}
-	const auto pollVote = !fields.pollVoteOption.isEmpty();
-	const auto type = fields.reactionFrom
-		? (pollVote
-			? Data::ItemNotificationType::PollVote
-			: Data::ItemNotificationType::Reaction)
-		: Data::ItemNotificationType::Message;
-	const auto options = getNotificationOptions(fields.item, type);
-	if (fields.reactionFrom && options.hideNameAndPhoto) {
-		return;
-	}
-	const auto item = fields.item;
-	const auto peer = item->history()->peer;
-	if (options.hideNameAndPhoto) {
-		Window::AnnounceAccessibleAlert(tr::lng_notification_preview(tr::now));
-		return;
-	}
-	const auto title = peer->name();
-	const auto subtitle = fields.reactionFrom
-		? ((fields.reactionFrom != peer) ? fields.reactionFrom->name() : QString())
-		: item->notificationHeader();
-	const auto body = pollVote
-		? TextWithPermanentSpoiler(ComposePollVoteNotification(
-			item,
-			fields.pollVoteOption,
-			options.hideMessageText))
-		: fields.reactionFrom
-		? TextWithPermanentSpoiler(ComposeReactionNotification(
-			item,
-			fields.reactionId,
-			options.hideMessageText))
-		: options.hideMessageText
-		? tr::lng_notification_preview(tr::now)
-		: (fields.forwardedCount > 1)
-		? tr::lng_forward_messages(tr::now, lt_count, fields.forwardedCount)
-		: TextWithPermanentSpoiler(item->notificationText({
-			.spoilerLoginCode = options.spoilerLoginCode,
-		}));
-	QStringList parts;
-	if (!title.isEmpty()) {
-		parts << title;
-	}
-	if (!subtitle.isEmpty() && subtitle != title) {
-		parts << subtitle;
-	}
-	if (!body.isEmpty()) {
-		parts << body;
-	}
-	if (!parts.isEmpty()) {
-		Window::AnnounceAccessibleAlert(parts.join(u": "_q));
-	}
-}
-
 [[nodiscard]] QString TextWithForwardedChar(
 		const QString &text,
 		bool forwarded) {

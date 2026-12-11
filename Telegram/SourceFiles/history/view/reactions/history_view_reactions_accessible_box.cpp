@@ -107,7 +107,7 @@ void InstallListArrowNavigation(
 			return base::EventFilterResult::Cancel;
 		}
 		if (idx == 0 && searchField && searchField->isVisibleTo(host)) {
-			searchField->setFocus(Qt::BacktabFocusReason);
+			searchField->setFocus();
 		} else {
 			const auto prev = (idx > 0) ? (idx - 1) : (int(visible.size()) - 1);
 			visible[prev]->setFocus(Qt::BacktabFocusReason);
@@ -126,7 +126,7 @@ void ToggleReactionAndClose(
 	if (const auto item = owner->message(itemId)) {
 		if (item->canReact()) {
 			item->toggleReaction(id, HistoryReactionSource::Selector);
-			Window::AnnounceAccessibleAlert(controller, emojiLabel);
+			Window::AnnounceAccessibleAlert(box.get(), emojiLabel);
 		}
 	}
 	box->closeBox();
@@ -447,7 +447,7 @@ void ShowAccessibleWhoReactedBox(
 						entries->front().button->setFocus(Qt::TabFocusReason);
 					}
 					Window::AnnounceAccessibleAlert(
-						controller,
+						box.get(),
 						statusText);
 				});
 			}).fail([=] {
