@@ -722,26 +722,18 @@ index b3130bd..66bf869 100644
  		const ClickHandlerPtr &link) const;
  
 diff --git a/ui/toast/toast_widget.cpp b/ui/toast/toast_widget.cpp
-index 433b8f3..9c90853 100644
+index 433b8f3..00fbd5f 100644
 --- a/ui/toast/toast_widget.cpp
 +++ b/ui/toast/toast_widget.cpp
-@@ -219,6 +219,15 @@ Content::Content(
- , _staticPadding(staticPadding)
- , _extraPadding(QMargins()) {
- 	show();
-+	if (!_accessibleText.isEmpty()) {
-+		InvokeQueued(this, [=] {
-+			if (!_announced && isVisible()) {
-+				_announced = true;
-+				QAccessibleEvent event(this, QAccessible::Alert);
-+				QAccessible::updateAccessibility(&event);
-+			}
-+		});
-+	}
- }
+@@ -15,6 +15,7 @@
+ #include "styles/palette.h"
+ #include "styles/style_widgets.h"
  
- void Content::setBody(object_ptr<RpWidget> body) {
-@@ -405,6 +414,7 @@ Widget::Widget(QWidget *parent, Config &&config)
++#include <QtGui/QAccessible>
+ #include <QtGui/QtEvents>
+ 
+ namespace Ui::Toast::internal {
+@@ -405,6 +406,7 @@ Widget::Widget(QWidget *parent, Config &&config)
  	? std::move(config.addToAttachSide)
  	: rpl::single(0))
  , _content(MakeContent(this, config))
@@ -749,12 +741,12 @@ index 433b8f3..9c90853 100644
  , _adaptive(config.adaptive) {
  	if (HasLinksOrSpoilers(config.text) || config.acceptinput) {
  		setMouseTracking(true);
-@@ -424,6 +434,15 @@ Widget::Widget(QWidget *parent, Config &&config)
+@@ -424,6 +426,15 @@ Widget::Widget(QWidget *parent, Config &&config)
  	}, lifetime());
  
  	show();
 +	if (!_accessibleText.isEmpty()) {
-+		InvokeQueued(this, [=] {
++		crl::on_main(this, [=] {
 +			if (!_announced && isVisible()) {
 +				_announced = true;
 +				QAccessibleEvent event(this, QAccessible::Alert);
