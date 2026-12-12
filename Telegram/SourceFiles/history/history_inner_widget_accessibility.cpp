@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "data/data_web_page.h"
 #include "history/view/history_view_element.h"
+#include "history/view/media/history_view_media.h"
 #include "history/view/history_view_reply.h"
 #include "history/view/reactions/history_view_reactions.h"
 #include "history/history.h"
@@ -272,7 +273,9 @@ QString MessageAccessibilityName(
 				lines.push_back(webParts.join(u": "_q));
 			}
 		}
-		const auto transcribed = media->transcribedText();
+	}
+	if (const auto viewMedia = view->media()) {
+		const auto transcribed = viewMedia->transcribedText();
 		if (!transcribed.isEmpty()) {
 			lines.push_back(tr::lng_sr_transcription_label(
 				tr::now,

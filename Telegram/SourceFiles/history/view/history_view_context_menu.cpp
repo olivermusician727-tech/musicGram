@@ -522,7 +522,7 @@ void AddDocumentActions(
 		&& !sending
 		&& !item->isScheduled()
 		&& !item->isAdminLogEntry()
-		&& !(media && media->ttlSeconds())) {
+		&& !(item->media() && item->media()->ttlSeconds())) {
 		auto &transcribes = session->api().transcribes();
 		const auto restricted = !session->premium()
 			&& !transcribes.onDevice(item);
