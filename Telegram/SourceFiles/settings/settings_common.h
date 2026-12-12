@@ -175,9 +175,7 @@ public:
 	virtual void showFinished() {
 		_showFinished.fire({});
 	}
-	virtual void setInnerFocus() {
-		setFocus();
-	}
+	virtual void setInnerFocus();
 	[[nodiscard]] virtual const Ui::RoundRect *bottomSkipRounding() const {
 		return nullptr;
 	}
@@ -316,6 +314,11 @@ struct SeparatedToggle {
 	not_null<Button*> button,
 	const style::SettingsButton &st,
 	bool checked);
+void SetSeparatedToggleChecked(
+	not_null<Ui::SettingsButton*> toggle,
+	not_null<Ui::ToggleView*> checkView,
+	bool checked,
+	anim::type animated);
 
 struct DividerWithLottieDescriptor {
 	QString lottie;

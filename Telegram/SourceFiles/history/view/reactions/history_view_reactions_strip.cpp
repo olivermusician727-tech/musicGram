@@ -574,6 +574,17 @@ Ui::ImageSubrect Strip::validateEmoji(int frameIndex, float64 scale) {
 	return result;
 }
 
+auto Strip::itemAt(int index) const -> std::variant<AddedButton, ReactionId> {
+	if (index < 0 || index >= int(_icons.size())) {
+		return {};
+	}
+	const auto &icon = _icons[index];
+	if (icon.added != AddedButton::None) {
+		return icon.added;
+	}
+	return icon.id;
+}
+
 IconFactory CachedIconFactory::createMethod() {
 	return [=](not_null<Data::DocumentMedia*> media, int size) {
 		const auto owned = media->owner()->createMediaView();

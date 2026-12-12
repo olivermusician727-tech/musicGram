@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "speech/speech_transcriber.h"
 #include "spellcheck/spellcheck_types.h"
 #include "ui/layers/generic_box.h"
+#include "window/window_accessible_announcer.h"
 #include "window/window_session_controller.h"
 
 namespace Api {
@@ -237,6 +238,15 @@ void Transcribes::apply(const MTPDupdateTranscribedAudio &update) {
 			_session->data().requestItemViewRefresh(item);
 		}
 		_session->data().requestItemResize(item);
+		if (j->second.shown
+			&& !j->second.pending
+			&& !j->second.result.isEmpty()) {
+			Window::AnnounceAccessibleAlert(
+				tr::lng_sr_transcription_label(
+					tr::now,
+					lt_text,
+					j->second.result));
+		}
 	}
 }
 
@@ -286,6 +296,13 @@ void Transcribes::load(not_null<HistoryItem*> item) {
 		if (const auto item = _session->data().message(id)) {
 			toggleRound(item, entry);
 			_session->data().requestItemResize(item);
+			if (entry.shown && !entry.pending && !entry.result.isEmpty()) {
+				Window::AnnounceAccessibleAlert(
+					tr::lng_sr_transcription_label(
+						tr::now,
+						lt_text,
+						entry.result));
+			}
 		}
 	}).fail([=](const MTP::Error &error) {
 		auto &entry = _map[id];
@@ -298,6 +315,13 @@ void Transcribes::load(not_null<HistoryItem*> item) {
 		if (const auto item = _session->data().message(id)) {
 			toggleRound(item, entry);
 			_session->data().requestItemResize(item);
+			if (entry.shown && !entry.pending && !entry.result.isEmpty()) {
+				Window::AnnounceAccessibleAlert(
+					tr::lng_sr_transcription_label(
+						tr::now,
+						lt_text,
+						entry.result));
+			}
 		}
 	}).send();
 	const auto document = ItemDocument(item);
@@ -357,6 +381,15 @@ void Transcribes::localFinished(
 	}
 	if (const auto item = _session->data().message(id)) {
 		_session->data().requestItemResize(item);
+		if (result == Result::Done
+			&& entry.shown
+			&& !entry.result.isEmpty()) {
+			Window::AnnounceAccessibleAlert(
+				tr::lng_sr_transcription_label(
+					tr::now,
+					lt_text,
+					entry.result));
+		}
 		if (result == Result::Unavailable) {
 			ShowDictationSettings(item);
 		}

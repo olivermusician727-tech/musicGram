@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
 
+#include <QtGui/QAccessible>
 #include "styles/style_chat_helpers.h"
 
 namespace Menu {
@@ -39,6 +40,7 @@ RateTranscribe::RateTranscribe(
 	this,
 	st::defaultRippleAnimation)) {
 	setAcceptBoth(true);
+	setText(tr::lng_context_rate_transcription(tr::now));
 
 	enableMouseSelecting();
 
@@ -69,6 +71,7 @@ RateTranscribe::RateTranscribe(
 	// 	st::menuTranscribeDummyButton);
 	{
 		_leftButton->resize(Size(st::menuTranscribeDummyButton.width));
+		_leftButton->setAccessibleName(QString::fromUtf8("\U0001F44D"));
 		const auto label = Ui::CreateChild<Ui::FlatLabel>(
 			_leftButton,
 			QString::fromUtf8("\U0001F44D"));
@@ -81,6 +84,7 @@ RateTranscribe::RateTranscribe(
 	}
 	{
 		_rightButton->resize(Size(st::menuTranscribeDummyButton.width));
+		_rightButton->setAccessibleName(QString::fromUtf8("\U0001F44E"));
 		const auto label = Ui::CreateChild<Ui::FlatLabel>(
 			_rightButton,
 			QString::fromUtf8("\U0001F44E"));
@@ -152,6 +156,8 @@ RateTranscribe::RateTranscribe(
 			&& data.source == Ui::Menu::TriggeredSource::Keyboard) {
 			_leftButton->setForceRippled(true);
 			_selectedButton = SelectedButton::Left;
+			auto event = QAccessibleEvent(_leftButton, QAccessible::Focus);
+			QAccessible::updateAccessibility(&event);
 		} else if (!data.selected) {
 			_leftButton->setForceRippled(false);
 			_rightButton->setForceRippled(false);
@@ -168,6 +174,10 @@ int RateTranscribe::contentHeight() const {
 
 void RateTranscribe::handleKeyPress(not_null<QKeyEvent*> e) {
 	const auto key = e->key();
+	const auto focusButton = [&](not_null<Ui::AbstractButton*> button) {
+		auto event = QAccessibleEvent(button, QAccessible::Focus);
+		QAccessible::updateAccessibility(&event);
+	};
 	if (key == Qt::Key_Left) {
 		if (_selectedButton == SelectedButton::Right) {
 			_rightButton->setForceRippled(false);
@@ -181,6 +191,9 @@ void RateTranscribe::handleKeyPress(not_null<QKeyEvent*> e) {
 			_leftButton->setForceRippled(true);
 			_selectedButton = SelectedButton::Left;
 		}
+		focusButton((_selectedButton == SelectedButton::Right)
+			? _rightButton
+			: _leftButton);
 	} else if (key == Qt::Key_Right) {
 		if (_selectedButton == SelectedButton::Left) {
 			_leftButton->setForceRippled(false);
@@ -194,6 +207,9 @@ void RateTranscribe::handleKeyPress(not_null<QKeyEvent*> e) {
 			_leftButton->setForceRippled(true);
 			_selectedButton = SelectedButton::Left;
 		}
+		focusButton((_selectedButton == SelectedButton::Right)
+			? _rightButton
+			: _leftButton);
 	} else if (key == Qt::Key_Return
 			|| key == Qt::Key_Enter
 			|| key == Qt::Key_Space) {

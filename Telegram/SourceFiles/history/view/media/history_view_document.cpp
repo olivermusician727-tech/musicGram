@@ -2169,4 +2169,36 @@ rpl::producer<> TTLVoiceStops(FullMsgId fullId) {
 	);
 }
 
+ClickHandlerPtr Document::transcribeButtonLink() const {
+	const auto voice = Get<HistoryDocumentVoice>();
+	return (voice && voice->transcribe) ? voice->transcribe->link() : nullptr;
+}
+
+QString Document::transcribeButtonText() const {
+	const auto voice = Get<HistoryDocumentVoice>();
+	if (!voice || !voice->transcribe) {
+		return QString();
+	}
+	const auto &entry = _data->session().api().transcribes().entry(
+		_realParent);
+	return (entry.shown && !entry.result.isEmpty())
+		? tr::lng_sr_hide_transcription(tr::now)
+		: tr::lng_sr_transcribe_to_text(tr::now);
+}
+
+QString Document::transcribedText() const {
+	const auto voice = Get<HistoryDocumentVoice>();
+	if (voice && !voice->transcribeText.isEmpty()) {
+		return voice->transcribeText.toString();
+	}
+	if (!voice) {
+		return QString();
+	}
+	const auto &entry = _data->session().api().transcribes().entry(
+		_realParent);
+	return (entry.shown && !entry.pending && !entry.result.isEmpty())
+		? entry.result
+		: QString();
+}
+
 } // namespace HistoryView

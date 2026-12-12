@@ -39,6 +39,38 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Settings {
 namespace {
 
+class SeparatedToggleButton final : public Button {
+public:
+	SeparatedToggleButton(
+		QWidget *parent,
+		const style::SettingsButton &st,
+		bool checked)
+	: Button(parent, nullptr, st)
+	, _checked(checked) {
+	}
+
+	void setCheckedState(bool checked) {
+		if (_checked != checked) {
+			_checked = checked;
+			accessibilityStateChanged({ .checked = true });
+		}
+	}
+
+	QAccessible::Role accessibilityRole() override {
+		return QAccessible::CheckBox;
+	}
+	Ui::AccessibilityState accessibilityState() const override {
+		auto result = Button::accessibilityState();
+		result.checkable = true;
+		result.checked = _checked;
+		return result;
+	}
+
+private:
+	bool _checked = false;
+
+};
+
 [[nodiscard]] HighlightArgs MaybeFillFromRipple(
 		not_null<QWidget*> target,
 		HighlightArgs args) {
@@ -382,6 +414,35 @@ void AbstractSection::keyPressEvent(QKeyEvent *e) {
 	}
 }
 
+void AbstractSection::setInnerFocus() {
+	QWidget *first = nullptr;
+	QPoint firstPos;
+	const auto consider = [&](QWidget *candidate) {
+		if (!candidate
+			|| candidate == this
+			|| !candidate->isVisibleTo(this)
+			|| !candidate->isEnabled()
+			|| !(candidate->focusPolicy() & Qt::TabFocus)) {
+			return;
+		}
+		const auto pos = candidate->mapTo(this, QPoint());
+		if (!first
+			|| (pos.y() < firstPos.y())
+			|| (pos.y() == firstPos.y() && pos.x() < firstPos.x())) {
+			first = candidate;
+			firstPos = pos;
+		}
+	};
+	for (const auto child : findChildren<QWidget*>()) {
+		consider(child);
+	}
+	if (first) {
+		first->setFocus();
+	} else {
+		setFocus();
+	}
+}
+
 void AbstractSection::setNavigationAnchor(not_null<QWidget*> widget) {
 	if (!_keyNavigation) {
 		_keyNavigation = std::make_unique<KeyNavigation>(this);
@@ -585,7 +646,10 @@ SeparatedToggle AddSeparatedToggle(
 	auto padding = st.padding;
 	padding.setRight(st::rightsButtonToggleWidth + st::lineWidth);
 	button->setPaddingOverride(padding);
-	const auto toggle = Ui::CreateChild<Button>(button.get(), nullptr, st);
+	const auto toggle = Ui::CreateChild<SeparatedToggleButton>(
+		button.get(),
+		st,
+		checked);
 	const auto checkView = button->lifetime().make_state<Ui::ToggleView>(
 		st.toggle,
 		checked,
@@ -629,6 +693,18 @@ SeparatedToggle AddSeparatedToggle(
 	toggle->show();
 
 	return { toggle, checkView };
+}
+
+void SetSeparatedToggleChecked(
+		not_null<Ui::SettingsButton*> toggle,
+		not_null<Ui::ToggleView*> checkView,
+		bool checked,
+		anim::type animated) {
+	checkView->setChecked(checked, animated);
+	if (const auto separated = dynamic_cast<SeparatedToggleButton*>(
+			toggle.get())) {
+		separated->setCheckedState(checked);
+	}
 }
 
 not_null<Button*> AddButtonWithLabel(

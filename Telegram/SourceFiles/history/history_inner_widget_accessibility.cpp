@@ -272,6 +272,13 @@ QString MessageAccessibilityName(
 				lines.push_back(webParts.join(u": "_q));
 			}
 		}
+		const auto transcribed = media->transcribedText();
+		if (!transcribed.isEmpty()) {
+			lines.push_back(tr::lng_sr_transcription_label(
+				tr::now,
+				lt_text,
+				transcribed));
+		}
 	}
 
 	if (const auto reply = item->Get<HistoryMessageReply>()) {
@@ -1276,6 +1283,22 @@ std::vector<InteractiveSubItem> CollectInteractiveSubItems(
 			.link = textLink.handler,
 			.rect = inner,
 		});
+	}
+
+	if (const auto media = view->media()) {
+		if (const auto transcribeLink = media->transcribeButtonLink()) {
+			auto label = media->transcribeButtonText();
+			if (!label.isEmpty()) {
+				const auto geom = media->transcribeButtonGeometry();
+				result.push_back({
+					.kind = InteractiveSubItem::Kind::Transcribe,
+					.role = QAccessible::Button,
+					.name = std::move(label),
+					.link = transcribeLink,
+					.rect = geom.isEmpty() ? inner : geom,
+				});
+			}
+		}
 	}
 
 	if (const auto commentsLink = view->commentsButtonLink()) {

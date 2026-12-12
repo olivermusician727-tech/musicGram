@@ -240,17 +240,17 @@ Widget::Widget(
 , _search(_searchControls, st::dialogsFilter, tr::lng_dlg_filter())
 , _chooseFromUser(
 	_searchControls,
-	object_ptr<Ui::IconButton>(this, st::dialogsSearchFrom))
+	object_ptr<Ui::IconButton>(_searchControls.data(), st::dialogsSearchFrom))
 , _jumpToDate(
 	_searchControls,
-	object_ptr<Ui::IconButton>(this, st::dialogsCalendar))
+	object_ptr<Ui::IconButton>(_searchControls.data(), st::dialogsCalendar))
 , _cancelSearch(_searchControls, st::dialogsCancelSearch)
 , _lockUnlock(
 	_searchControls,
-	object_ptr<Ui::IconButton>(this, st::dialogsLock))
+	object_ptr<Ui::IconButton>(_searchControls.data(), st::dialogsLock))
 , _addStory(
 	_searchControls,
-	object_ptr<Ui::IconButton>(this, st::dialogsAddStory))
+	object_ptr<Ui::IconButton>(_searchControls.data(), st::dialogsAddStory))
 , _chatsFilterForTopBarSuggestion(controller->activeChatsFilterCurrent())
 , _scroll(this)
 , _scrollToTop(_scroll, st::dialogsToUp)
@@ -1079,6 +1079,13 @@ void Widget::setupScrollUpButton() {
 	// not something laid out beside the list.
 	_scroll->setVisualTabOrder(true);
 	_scrollToTop->setVisualTabOrderOverlay(true);
+	_searchControls->setVisualTabOrder(true);
+	_chooseFromUser->setVisualTabOrderOverlay(true);
+	_jumpToDate->setVisualTabOrderOverlay(true);
+	_cancelSearch->setVisualTabOrderOverlay(true);
+	_addStory->setVisualTabOrderOverlay(true);
+	_lockUnlock->setVisualTabOrderOverlay(true);
+	setVisualTabOrder(true);
 
 	_scrollToTop->setClickedCallback([=] { scrollToDefaultChecked(); });
 	_scrollToTop->setAccessibleName(tr::lng_sr_scroll_to_top(tr::now));
@@ -1551,6 +1558,7 @@ void Widget::setupMainMenuToggle() {
 	_mainMenu.under->setClickedCallback([=] {
 		_mainMenu.toggle->clicked({}, Qt::LeftButton);
 	});
+	_mainMenu.under->setFocusPolicy(Qt::NoFocus);
 	_mainMenu.under->stackUnder(_mainMenu.toggle);
 	_mainMenu.toggle->setClickedCallback([=] { showMainMenu(); });
 	_mainMenu.toggle->setIsMenuButton(true);
@@ -1724,6 +1732,7 @@ void Widget::setupStories() {
 
 void Widget::setupAddStory() {
 	const auto button = _addStory->entity();
+	button->setFocusPolicy(Qt::TabFocus);
 	button->setAccessibleName(tr::lng_story_add_button(tr::now));
 	Ui::InstallTooltip(button, [] {
 		return tr::lng_story_add_button(tr::now);

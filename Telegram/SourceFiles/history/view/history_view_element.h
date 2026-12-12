@@ -775,6 +775,7 @@ public:
 	[[nodiscard]] virtual QRect commentsButtonGeometry() const {
 		return QRect();
 	}
+	[[nodiscard]] bool updateAccessibleProgressBucket(int percent) const;
 
 	[[nodiscard]] bool markSponsoredViewed(int shownFromTop) const;
 
@@ -917,6 +918,7 @@ private:
 	int _indexInBlock = -1;
 
 	mutable Flags _flags = Flag(0);
+	mutable int _lastAccessibleProgressBucket = -1;
 	Context _context = Context();
 
 };

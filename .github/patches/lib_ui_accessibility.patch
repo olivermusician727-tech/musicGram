@@ -1,8 +1,25 @@
 diff --git a/ui/abstract_button.cpp b/ui/abstract_button.cpp
-index f9bf829..0652fe0 100644
+index f9bf829..99c7407 100644
 --- a/ui/abstract_button.cpp
 +++ b/ui/abstract_button.cpp
-@@ -215,9 +215,11 @@ void AbstractButton::setDisabled(bool disabled) {
+@@ -106,7 +106,6 @@ void AbstractButton::keyReleaseEvent(QKeyEvent *e) {
+ 	if (isSubmitEvent(e)) {
+ 		e->accept();
+ 		if (isDown()) {
+-			const auto wasOver = isOver();
+ 			const auto weak = base::make_weak(this);
+ 			setDown(
+ 				false,
+@@ -114,7 +113,7 @@ void AbstractButton::keyReleaseEvent(QKeyEvent *e) {
+ 				e->modifiers(),
+ 				Qt::LeftButton);
+ 
+-			if (!wasOver && weak) {
++			if (weak) {
+ 				clicked(e->modifiers(), Qt::LeftButton);
+ 			}
+ 		}
+@@ -215,9 +214,11 @@ void AbstractButton::setDisabled(bool disabled) {
  	if (disabled && !(_state & StateFlag::Disabled)) {
  		_state |= StateFlag::Disabled;
  		onStateChanged(was, StateChangeSource::ByUser);
@@ -14,7 +31,7 @@ index f9bf829..0652fe0 100644
  	}
  }
  
-@@ -228,7 +230,7 @@ void AbstractButton::clearState() {
+@@ -228,7 +229,7 @@ void AbstractButton::clearState() {
  }
  
  AccessibilityState AbstractButton::accessibilityState() const {
@@ -845,6 +862,18 @@ index 1b65178..e87bc49 100644
  #endif
  
  	SettingsButton *toggleOn(
+diff --git a/ui/widgets/menu/menu_multiline_action.cpp b/ui/widgets/menu/menu_multiline_action.cpp
+index a35b79b..793158c 100644
+--- a/ui/widgets/menu/menu_multiline_action.cpp
++++ b/ui/widgets/menu/menu_multiline_action.cpp
+@@ -51,6 +51,7 @@ MultilineAction::MultilineAction(
+ 	context)) {
+ 	ItemBase::enableMouseSelecting();
+ 	_text->setAttribute(Qt::WA_TransparentForMouseEvents);
++	setText(_text->accessibilityName());
+ 	updateMinWidth();
+ 	parent->widthValue() | rpl::on_next([=](int width) {
+ 		const auto top = _labelPosition.y();
 diff --git a/ui/widgets/pill_tabs.cpp b/ui/widgets/pill_tabs.cpp
 index 68aa17d..60f5802 100644
 --- a/ui/widgets/pill_tabs.cpp

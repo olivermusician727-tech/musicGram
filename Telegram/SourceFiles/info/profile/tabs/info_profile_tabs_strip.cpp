@@ -116,6 +116,10 @@ void TabsStrip::setTabs(std::vector<StripTab> tabs) {
 	}
 	_buttons = std::move(buttons);
 	_fullWidth = x;
+	_focused = _buttons.empty()
+		? -1
+		: ((_active >= 0 && _active < int(_buttons.size())) ? _active : 0);
+	setFocusPolicy(_buttons.empty() ? Qt::NoFocus : Qt::TabFocus);
 	_activeAnimation.stop();
 	if (_active >= 0) {
 		_activeFrom = _activeTo = highlightRect(_active);
@@ -239,7 +243,155 @@ void TabsStrip::setActive(int index, bool instant) {
 			anim::easeOutQuint);
 	}
 	scrollToTab(index);
+	if (hasFocus()) {
+		_focused = index;
+		accessibilityChildFocused(index);
+	}
 	invalidate();
+}
+
+int TabsStrip::accessibilityChildCount() const {
+	return int(_buttons.size());
+}
+
+QString TabsStrip::accessibilityChildName(int index) const {
+	if (index < 0 || index >= int(_buttons.size())) {
+		return QString();
+	}
+	return _buttons[index].text.toString();
+}
+
+QRect TabsStrip::accessibilityChildRect(int index) const {
+	if (index < 0 || index >= int(_buttons.size())) {
+		return QRect();
+	}
+	return highlightRect(index).translated(contentOrigin());
+}
+
+QAccessible::State TabsStrip::accessibilityChildState(int index) const {
+	QAccessible::State state;
+	if (index < 0 || index >= int(_buttons.size())) {
+		return state;
+	}
+	state.selectable = true;
+	state.selected = (index == _active);
+	state.focusable = true;
+	if (hasFocus() && index == _focused) {
+		state.focused = true;
+		state.active = true;
+	}
+	return state;
+}
+
+bool TabsStrip::accessibilityChildSupportsActions(int index) const {
+	return (index >= 0 && index < int(_buttons.size()));
+}
+
+quintptr TabsStrip::accessibilityChildIdentity(int index) const {
+	return (index >= 0 && index < int(_buttons.size()))
+		? quintptr(index + 1)
+		: 0;
+}
+
+int TabsStrip::accessibilityChildIndexByIdentity(quintptr identity) const {
+	const auto index = int(identity) - 1;
+	return (index >= 0 && index < int(_buttons.size())) ? index : -1;
+}
+
+void TabsStrip::accessibilityChildSetFocus(quintptr identity) {
+	const auto index = accessibilityChildIndexByIdentity(identity);
+	if (index < 0) {
+		return;
+	}
+	setFocus();
+	_focused = index;
+	scrollToTab(index);
+	invalidate();
+	accessibilityChildFocused(index);
+}
+
+void TabsStrip::accessibilityChildActivate(quintptr identity) {
+	const auto index = accessibilityChildIndexByIdentity(identity);
+	if (index < 0) {
+		return;
+	}
+	const auto id = _buttons[index].tab.id;
+	_focused = index;
+	setActive(index);
+	_activated.fire_copy(id);
+}
+
+void TabsStrip::focusInEvent(QFocusEvent *e) {
+	if (!_buttons.empty()) {
+		if (_focused < 0 || _focused >= int(_buttons.size())) {
+			_focused = (_active >= 0 && _active < int(_buttons.size()))
+				? _active
+				: 0;
+		}
+		scrollToTab(_focused);
+		accessibilityChildFocused(_focused);
+	}
+	invalidate();
+	RpWidget::focusInEvent(e);
+}
+
+void TabsStrip::focusOutEvent(QFocusEvent *e) {
+	invalidate();
+	RpWidget::focusOutEvent(e);
+}
+
+void TabsStrip::keyPressEvent(QKeyEvent *e) {
+	if (_buttons.empty()) {
+		RpWidget::keyPressEvent(e);
+		return;
+	}
+	const auto count = int(_buttons.size());
+	const auto current = (_focused >= 0 && _focused < count)
+		? _focused
+		: ((_active >= 0 && _active < count) ? _active : 0);
+	const auto moveTo = [&](int next) {
+		if (next < 0 || next >= count) {
+			return;
+		}
+		_focused = next;
+		scrollToTab(next);
+		invalidate();
+		accessibilityChildFocused(next);
+	};
+	switch (e->key()) {
+	case Qt::Key_Left:
+	case Qt::Key_Up:
+		moveTo(std::max(0, current - 1));
+		e->accept();
+		return;
+	case Qt::Key_Right:
+	case Qt::Key_Down:
+		moveTo(std::min(count - 1, current + 1));
+		e->accept();
+		return;
+	case Qt::Key_Home:
+		moveTo(0);
+		e->accept();
+		return;
+	case Qt::Key_End:
+		moveTo(count - 1);
+		e->accept();
+		return;
+	case Qt::Key_Return:
+	case Qt::Key_Enter:
+	case Qt::Key_Space:
+		if (!e->isAutoRepeat() && current >= 0 && current < count) {
+			const auto id = _buttons[current].tab.id;
+			_focused = current;
+			setActive(current);
+			_activated.fire_copy(id);
+			accessibilityChildFocused(current);
+			e->accept();
+			return;
+		}
+		break;
+	}
+	RpWidget::keyPressEvent(e);
 }
 
 void TabsStrip::scrollToTab(int index) {
@@ -567,6 +719,16 @@ void TabsStrip::validateContent(QRect island) {
 			.now = crl::now(),
 			.elisionLines = equal ? 1 : 0,
 		});
+		if (hasFocus() && i == _focused) {
+			const auto focusRect = highlightRect(i).translated(origin);
+			const auto focusRadius = focusRect.height() / 2.;
+			p.setBrush(Qt::NoBrush);
+			p.setPen(QPen(_st.fgActive->c, style::ConvertScale(1.)));
+			p.drawRoundedRect(
+				QRectF(focusRect).adjusted(0.5, 0.5, -0.5, -0.5),
+				focusRadius,
+				focusRadius);
+		}
 	}
 
 	if (_scrollMax > 0) {

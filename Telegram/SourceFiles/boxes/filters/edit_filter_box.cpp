@@ -260,6 +260,8 @@ void CreateIconSelector(
 	const auto border = st::windowFilterIconUserpicBadgeBorder;
 	const auto toggle = Ui::CreateChild<Ui::AbstractButton>(parent.get());
 	toggle->resize(Size(badgePosition.x() + badge + border));
+	toggle->setFocusPolicy(Qt::TabFocus);
+	toggle->setAccessibleName(tr::lng_sr_filter_icon(tr::now));
 
 	struct FlyState {
 		Ui::Animations::Simple animation;
@@ -632,6 +634,7 @@ void EditFilterBox(
 			Ui::InputField::Mode::SingleLine,
 			tr::lng_filters_new_name()),
 		st::windowFilterNameInputPadding);
+	name->setAccessibleName(tr::lng_sr_filter_name(tr::now));
 	InitMessageFieldHandlers(window, name, ChatHelpers::PauseReason::Layer);
 	name->setTextWithTags({
 		current.text,
@@ -952,6 +955,11 @@ void EditFilterBox(
 				? (state->colorIndex.current() == i)
 				: (i == kNoTag);
 			button->setSelectedProgress(progress);
+			button->setAccessibleName((i == kNoTag)
+				? tr::lng_filters_tag_color_no(tr::now)
+				: u"%1 %2"_q.arg(
+					tr::lng_filters_tag_color_subtitle(tr::now),
+					QString::number(i + 1)));
 			const auto color = palette(i);
 			button->setBrush(color);
 			if (progress == 1) {

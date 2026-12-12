@@ -151,6 +151,7 @@ private:
 	[[nodiscard]] bool communityUserpicShown() const;
 	[[nodiscard]] const style::UserpicButton &infoButtonStyle() const;
 	void refreshInfoButton();
+	void updateHeaderAccessibility();
 	void updateInfoButtonVisibility();
 	void refreshLang();
 	void updateSearchVisibility();
@@ -253,6 +254,7 @@ private:
 	object_ptr<Ui::IconButton> _cancelChoose;
 	object_ptr<Ui::UnreadBadge> _unreadBadge = { nullptr };
 	object_ptr<Ui::AbstractButton> _info = { nullptr };
+	object_ptr<Ui::AbstractButton> _headerButton = { nullptr };
 
 	object_ptr<Ui::IconButton> _call;
 	object_ptr<Ui::IconButton> _groupCall;

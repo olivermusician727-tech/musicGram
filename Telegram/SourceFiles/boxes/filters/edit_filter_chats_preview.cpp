@@ -54,10 +54,12 @@ void FilterChatsPreview::updateData(
 		const base::flat_set<not_null<History*>> &peers) {
 	_removeFlag.clear();
 	_removePeer.clear();
-	const auto makeButton = [&](Fn<void()> handler) {
+	const auto makeButton = [&](const QString &label, Fn<void()> handler) {
 		auto result = base::make_unique_q<Ui::IconButton>(
 			this,
 			st::windowFilterSmallRemove);
+		result->setAccessibleName(
+			tr::lng_sr_filter_remove(tr::now, lt_name, label));
 		result->setClickedCallback(std::move(handler));
 		result->show();
 		return result;
@@ -66,13 +68,23 @@ void FilterChatsPreview::updateData(
 		if (flags & flag) {
 			_removeFlag.push_back({
 				flag,
-				makeButton([=] { removeFlag(flag); }) });
+				makeButton(
+					FilterChatsTypeName(flag),
+					[=] { removeFlag(flag); }) });
 		}
 	}
 	for (const auto &history : peers) {
+		const auto peer = history->peer;
+		const auto label = peer->isSelf()
+			? tr::lng_saved_messages(tr::now)
+			: peer->isRepliesChat()
+			? tr::lng_replies_messages(tr::now)
+			: peer->isVerifyCodes()
+			? tr::lng_verification_codes(tr::now)
+			: peer->name();
 		_removePeer.push_back(PeerButton{
 			.history = history,
-			.button = makeButton([=] { removePeer(history); })
+			.button = makeButton(label, [=] { removePeer(history); })
 		});
 	}
 	refresh();

@@ -552,6 +552,7 @@ void Action::refreshText() {
 				? tr::lng_context_seen_text(tr::now, lt_count, count)
 				: tr::lng_context_seen_text_none(tr::now))) },
 		MenuTextOptions);
+	setText(_text.toString());
 }
 
 void Action::refreshDimensions() {
@@ -741,6 +742,9 @@ void WhenAction::refreshText() {
 	} else {
 		_show = Text::String();
 	}
+	setText(_show.isEmpty()
+		? _text.toString()
+		: (_text.toString() + u" - "_q + _show.toString()));
 }
 
 void WhenAction::resizeEvent(QResizeEvent *e) {
@@ -1014,6 +1018,9 @@ void WhoReactedEntryAction::setData(Data &&data) {
 	}
 	_userpic = std::move(data.userpic);
 	_text.setMarkedText(_st.itemStyle, { data.text }, MenuTextOptions);
+	setText(data.date.isEmpty()
+		? data.text
+		: (data.text + u", "_q + data.date));
 	if (data.date.isEmpty()) {
 		_date = Text::String();
 	} else {

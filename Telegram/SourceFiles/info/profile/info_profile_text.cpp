@@ -52,6 +52,20 @@ TextWithLabel CreateTextWithLabel(
 		std::move(nonEmptyText),
 		textSt,
 		stMenu));
+	labeled->setFocusPolicy(Qt::TabFocus);
+	rpl::combine(
+		rpl::duplicate(label),
+		rpl::duplicate(text)
+	) | rpl::on_next([=](
+			const TextWithEntities &labelValue,
+			const TextWithEntities &textValue) {
+		labeled->setAccessibleName(
+			labelValue.text.isEmpty()
+				? textValue.text
+				: (textValue.text.isEmpty()
+					? QString()
+					: u"%1: %2"_q.arg(labelValue.text, textValue.text)));
+	}, labeled->lifetime());
 	std::move(text) | rpl::on_next([=] {
 		labeled->resizeToWidth(layout->widthNoMargins());
 	}, labeled->lifetime());

@@ -90,6 +90,7 @@ struct InteractiveSubItem {
 	enum class Kind {
 		Reply,
 		TextLink,
+		Transcribe,
 		Comments,
 		InlineButton,
 		Reaction,

@@ -122,19 +122,28 @@ bool KeyNavigation::handle(not_null<QKeyEvent*> e) {
 		return false;
 	}
 	const auto selectedWidget = _selected.get();
+	const auto focusedWidget = _inner->window()
+		? _inner->window()->focusWidget()
+		: nullptr;
 	auto selected = -1;
+	auto focused = -1;
 	auto hovered = -1;
 	for (auto i = 0; i != int(entries.size()); ++i) {
 		if (entries[i].widget == selectedWidget) {
 			selected = i;
+		} else if (focusedWidget
+			&& (entries[i].widget == focusedWidget
+				|| entries[i].button == focusedWidget)) {
+			focused = i;
 		} else if ((hovered < 0) && entries[i].widget->underMouse()) {
 			hovered = i;
 		}
 	}
 	if (submitKey) {
-		if (selected < 0) {
+		const auto active = (selected >= 0) ? selected : focused;
+		if (active < 0) {
 			return false;
-		} else if (const auto button = entries[selected].button) {
+		} else if (const auto button = entries[active].button) {
 			if (!e->isAutoRepeat()) {
 				activate(button, e->modifiers());
 			}

@@ -63,6 +63,8 @@ public:
 
 	void stopAnimation();
 
+	QString accessibilityChildName(int index) const override;
+
 protected:
 	struct ShiftedSection {
 		not_null<Ui::DiscreteSlider::Section*> section;

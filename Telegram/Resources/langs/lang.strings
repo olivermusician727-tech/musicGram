@@ -8977,6 +8977,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_sr_inaccessible_hide" = "Hide inaccessible chats";
 "lng_sr_biometric_unlock" = "Unlock with biometrics";
 "lng_sr_proxy_actions" = "Proxy actions";
+"lng_sr_reactions_more" = "More reactions";
+"lng_sr_transcribe_to_text" = "Transcribe to text";
+"lng_sr_hide_transcription" = "Hide transcription";
+"lng_sr_transcription_label" = "Transcription: {text}";
+"lng_sr_folders_setup" = "Edit folders";
+"lng_sr_filter_icon" = "Folder icon";
+"lng_sr_filter_name" = "Folder name";
+"lng_sr_filter_remove" = "Remove: {name}";
+"lng_sr_auto_download_toggle" = "Toggle {name}";
+"lng_sr_size_limit" = "Size limit";
 
 "lng_ai_compose_title" = "AI Editor";
 "lng_ai_compose_apply" = "Apply";

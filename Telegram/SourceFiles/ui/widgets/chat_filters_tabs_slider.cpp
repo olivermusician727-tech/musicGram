@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ui/effects/ripple_animation.h"
 #include "ui/widgets/side_bar_button.h"
+#include "lang/lang_keys.h"
 
 #include "styles/style_dialogs.h"
 #include "styles/style_widgets.h"
@@ -52,6 +53,7 @@ ChatsFiltersTabs::ChatsFiltersTabs(
 		update();
 	}, lifetime());
 	Ui::DiscreteSlider::setSelectOnPress(false);
+	setFocusPolicy(Qt::TabFocus);
 }
 
 bool ChatsFiltersTabs::setSectionsAndCheckChanged(
@@ -166,15 +168,18 @@ void ChatsFiltersTabs::setUnreadCount(int index, int unreadCount, bool mute) {
 					int(std::numeric_limits<ushort>::max()))),
 				.muted = mute,
 			});
+			accessibilityChildNameChanged(index);
 			update();
 		}
 	} else if (!unreadCount) {
 		_unreadCounts.erase(it);
+		accessibilityChildNameChanged(index);
 		update();
 	} else if (it->second.count != unreadCount || it->second.muted != mute) {
 		it->second.count = unreadCount;
 		it->second.muted = mute;
 		it->second.cache = cacheUnreadCount(unreadCount, mute);
+		accessibilityChildNameChanged(index);
 		update();
 	}
 	updateSectionsContentWidths();
@@ -531,6 +536,23 @@ int ChatsFiltersTabs::reordering() const {
 
 void ChatsFiltersTabs::stopAnimation() {
 	Ui::DiscreteSlider::stopAnimation();
+}
+
+QString ChatsFiltersTabs::accessibilityChildName(int index) const {
+	const auto base = Ui::SettingsSlider::accessibilityChildName(index);
+	if (base.isEmpty()) {
+		return base;
+	}
+	const auto it = _unreadCounts.find(index);
+	if (it != _unreadCounts.end() && it->second.count > 0) {
+		return tr::lng_filter_unread_chats(
+			tr::now,
+			lt_count,
+			it->second.count,
+			lt_text,
+			base);
+	}
+	return base;
 }
 
 } // namespace Ui

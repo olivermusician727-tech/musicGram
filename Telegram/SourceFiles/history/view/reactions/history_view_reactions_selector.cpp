@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document_media.h"
 #include "data/data_session.h"
 #include "history/view/media/history_view_sticker.h"
+#include "history/view/reactions/history_view_reactions_accessible_box.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
@@ -982,6 +983,88 @@ void Selector::mouseReleaseEvent(QMouseEvent *e) {
 #endif // !Q_OS_UNIX
 	}
 	_pressed = -1;
+	activateStripSelection();
+}
+
+QAccessible::Role Selector::accessibilityRole() {
+	return QAccessible::ToolBar;
+}
+
+QString Selector::accessibilityName() {
+	return tr::lng_notification_reactions(tr::now);
+}
+
+int Selector::accessibilityChildCount() const {
+	return (!_expandScheduled && _strip) ? _strip->count() : 0;
+}
+
+QAccessible::Role Selector::accessibilityChildRole() const {
+	return QAccessible::Button;
+}
+
+QString Selector::accessibilityChildName(int index) const {
+	if (!_strip || index < 0 || index >= _strip->count()) {
+		return QString();
+	}
+	const auto entry = _strip->itemAt(index);
+	if (entry == Strip::AddedButton::Expand) {
+		return tr::lng_sr_reactions_more(tr::now);
+	} else if (const auto id = std::get_if<Data::ReactionId>(&entry)) {
+		const auto emoji = AccessibleReactionEmoji(
+			&_show->session().data(),
+			*id);
+		return emoji.isEmpty()
+			? tr::lng_notification_reactions(tr::now)
+			: emoji;
+	}
+	return QString();
+}
+
+QRect Selector::accessibilityChildRect(int index) const {
+	if (!_strip || index < 0 || index >= _strip->count()) {
+		return QRect();
+	}
+	return QRect(
+		_inner.x() + _skipx + index * _size,
+		_inner.y() + _skipy - skipYBubbleUpShift(),
+		_size,
+		_size);
+}
+
+QAccessible::State Selector::accessibilityChildState(int index) const {
+	QAccessible::State state;
+	if (_strip && index >= 0 && index < _strip->count()) {
+		state.focusable = true;
+		state.focused = (_keyboard.index == index);
+	}
+	return state;
+}
+
+bool Selector::accessibilityChildSupportsActions(int index) const {
+	return _strip && index >= 0 && index < _strip->count();
+}
+
+quintptr Selector::accessibilityChildIdentity(int index) const {
+	return (_strip && index >= 0 && index < _strip->count())
+		? quintptr(index + 1)
+		: 0;
+}
+
+int Selector::accessibilityChildIndexByIdentity(quintptr identity) const {
+	if (!_strip || identity == 0) {
+		return -1;
+	}
+	const auto index = int(identity - 1);
+	return (index >= 0 && index < _strip->count()) ? index : -1;
+}
+
+void Selector::accessibilityChildActivate(quintptr identity) {
+	const auto index = accessibilityChildIndexByIdentity(identity);
+	if (index < 0 || !_strip || _expandScheduled) {
+		return;
+	}
+	_keyboard.index = index;
+	setSelected(index);
 	activateStripSelection();
 }
 

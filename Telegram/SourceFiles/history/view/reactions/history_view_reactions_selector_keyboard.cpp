@@ -164,6 +164,9 @@ bool Selector::handleMenuKey(QWidget *target, QKeyEvent *e) {
 	}
 	_strip->setSelected(_keyboard.index);
 	update();
+	if (_keyboard.index >= 0) {
+		accessibilityChildFocused(_keyboard.index);
+	}
 	return true;
 }
 

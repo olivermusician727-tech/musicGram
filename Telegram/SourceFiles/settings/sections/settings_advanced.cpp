@@ -243,7 +243,7 @@ void BuildAutoDownloadSection(SectionBuilder &builder) {
 			QStringList keywords) {
 		const auto row = builder.addButton({
 			.id = std::move(id),
-			.title = std::move(title),
+			.title = rpl::duplicate(title),
 			.icon = { icon },
 			.onClick = [=] {
 				auto box = Box<AutoDownloadBox>(session, source);
@@ -261,8 +261,16 @@ void BuildAutoDownloadSection(SectionBuilder &builder) {
 			row,
 			st::settingsButton,
 			shouldBeChecked(source));
+		std::move(title) | rpl::on_next([toggle = toggle](const QString &text) {
+			toggle->setAccessibleName(
+				tr::lng_sr_auto_download_toggle(tr::now, lt_name, text));
+		}, toggle->lifetime());
 		state->changes.events() | rpl::on_next([=] {
-			checkView->setChecked(shouldBeChecked(source), anim::type::normal);
+			SetSeparatedToggleChecked(
+				toggle,
+				checkView,
+				shouldBeChecked(source),
+				anim::type::normal);
 		}, row->lifetime());
 		toggle->clicks() | rpl::on_next([=] {
 			auto &data = session->settings().autoDownload();

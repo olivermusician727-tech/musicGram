@@ -133,6 +133,10 @@ public:
 	bool enforceBubbleWidth() const override;
 	int bubbleWidthLimit() const override;
 
+	ClickHandlerPtr transcribeButtonLink() const override;
+	QString transcribeButtonText() const override;
+	QString transcribedText() const override;
+
 	[[nodiscard]] static DocumentData *ChooseInlineQuality(
 		not_null<DocumentData*> document,
 		HistoryItem *context,

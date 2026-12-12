@@ -272,6 +272,16 @@ TopBarWidget::TopBarWidget(
 	_menuToggle->setAccessibleName(tr::lng_chat_menu(tr::now));
 	_back->setAccessibleName(tr::lng_go_back(tr::now));
 	_cancelChoose->setAccessibleName(tr::lng_cancel(tr::now));
+
+	_headerButton.create(this);
+	_headerButton->setAttribute(Qt::WA_TransparentForMouseEvents);
+	_headerButton->setFocusPolicy(Qt::TabFocus);
+	_headerButton->setClickedCallback([=] { infoClicked(); });
+	_headerButton->setAccessibleDescription(
+		tr::lng_settings_section_info(tr::now));
+	_headerButton->lower();
+	QWidget::setTabOrder(_back.data(), _headerButton.data());
+	QWidget::setTabOrder(_headerButton.data(), _search.data());
 }
 
 TopBarWidget::~TopBarWidget() = default;
@@ -1003,6 +1013,7 @@ void TopBarWidget::setActiveChat(
 	updateControlsVisibility();
 	refreshUnreadBadge();
 	setupDragOnBackButton();
+	updateHeaderAccessibility();
 }
 
 void TopBarWidget::handleEmojiInteractionSeen(const QString &emoticon) {
@@ -1043,6 +1054,7 @@ void TopBarWidget::handleEmojiInteractionSeen(const QString &emoticon) {
 void TopBarWidget::setCustomTitle(const QString &title) {
 	if (_customTitleText != title) {
 		_customTitleText = title;
+		updateHeaderAccessibility();
 		update();
 	}
 }
@@ -1119,12 +1131,13 @@ void TopBarWidget::refreshInfoButton() {
 	}
 	if (_info) {
 		_info->setAttribute(Qt::WA_TransparentForMouseEvents);
+		_info->setFocusPolicy(Qt::NoFocus);
 		_info->setAccessibleName(tr::lng_settings_section_info(tr::now));
-		if (_back && _info) {
-			QWidget::setTabOrder(_back.data(), _info.data());
+		if (_back && _headerButton) {
+			QWidget::setTabOrder(_back.data(), _headerButton.data());
 		}
-		if (_info && _search) {
-			QWidget::setTabOrder(_info.data(), _search.data());
+		if (_headerButton && _search) {
+			QWidget::setTabOrder(_headerButton.data(), _search.data());
 		}
 	}
 }
@@ -1334,6 +1347,14 @@ void TopBarWidget::updateControlsGeometry() {
 		_rightTaken += _search->width() + st::topBarCallSkip;
 	}
 
+	if (_headerButton && !_headerButton->isHidden()) {
+		const auto headerLeft = _leftTaken;
+		const auto headerWidth = std::max(
+			width() - _rightTaken - headerLeft,
+			0);
+		_headerButton->setGeometry(headerLeft, 0, headerWidth, st::topBarHeight);
+	}
+
 	updateMembersShowArea();
 }
 
@@ -1478,7 +1499,74 @@ void TopBarWidget::updateControlsVisibility() {
 	if (_membersShowArea) {
 		_membersShowArea->setVisible(!_chooseForReportReason);
 	}
+	updateHeaderAccessibility();
 	updateControlsGeometry();
+}
+
+void TopBarWidget::updateHeaderAccessibility() {
+	if (!_headerButton) {
+		return;
+	}
+	const auto peer = _activeChat.key.owningHistory()
+		? _activeChat.key.owningHistory()->peer.get()
+		: nullptr;
+	const auto topic = _activeChat.key.topic();
+	const auto namePeer = titleNamePeer();
+	const auto clickable = !_animatingMode
+		&& _activeChat.key
+		&& !showSelectedState()
+		&& !_searchMode
+		&& !_chooseForReportReason
+		&& (_narrowRatio < 1.)
+		&& !(rootChatsListBar() && _activeChat.key.folder())
+		&& (_activeChat.section == Section::History
+			|| (_activeChat.section == Section::Replies && (topic || peer))
+			|| (_activeChat.section == Section::Pinned && peer)
+			|| (_activeChat.section == Section::Scheduled && peer)
+			|| (_activeChat.section == Section::SavedSublist && peer));
+	_headerButton->setVisible(clickable);
+	if (!clickable) {
+		return;
+	}
+	auto title = QString();
+	auto subtitle = QString();
+	if (topic && _activeChat.section == Section::Replies) {
+		title = topic->title();
+		subtitle = _titlePeerText.toString();
+	} else if (peer
+		&& (peer->sharedMediaInfo() || peer->isVerifyCodes())
+		&& _activeChat.section != Section::SavedSublist) {
+		title = (_activeChat.section == Section::Scheduled)
+			? (peer->isSelf()
+				? tr::lng_reminder_messages(tr::now)
+				: tr::lng_scheduled_messages(tr::now))
+			: (_activeChat.section == Section::Pinned)
+			? _customTitleText
+			: peer->isSelf()
+			? tr::lng_saved_messages(tr::now)
+			: peer->isRepliesChat()
+			? tr::lng_replies_messages(tr::now)
+			: peer->isVerifyCodes()
+			? tr::lng_verification_codes(tr::now)
+			: peer->name();
+	} else if (_activeChat.section == Section::Scheduled) {
+		title = tr::lng_scheduled_messages(tr::now);
+	} else if (_activeChat.section == Section::Pinned) {
+		title = _customTitleText;
+	} else if (_activeChat.section == Section::Replies) {
+		title = tr::lng_manage_discussion_group(tr::now);
+		subtitle = _titlePeerText.toString();
+	} else if (namePeer) {
+		title = TopBarNameText(namePeer, _activeChat);
+		subtitle = _titlePeerText.toString();
+	} else if (peer) {
+		title = peer->name();
+		subtitle = _titlePeerText.toString();
+	}
+	const auto accessible = subtitle.isEmpty()
+		? title
+		: (title.isEmpty() ? subtitle : u"%1, %2"_q.arg(title, subtitle));
+	_headerButton->setAccessibleName(accessible);
 }
 
 void TopBarWidget::updateMembersShowArea() {
@@ -2043,6 +2131,7 @@ void TopBarWidget::updateOnlineDisplay() {
 	if (_titlePeerText.toString() != text) {
 		_titlePeerText.setText(st::dialogsTextStyle, text);
 		_titlePeerTextOnline = titlePeerTextOnline;
+		updateHeaderAccessibility();
 		updateMembersShowArea();
 		update();
 	}

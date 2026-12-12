@@ -127,6 +127,18 @@ public:
 		bool appearing,
 		bool toggling);
 
+	QAccessible::Role accessibilityRole() override;
+	QString accessibilityName() override;
+	int accessibilityChildCount() const override;
+	QAccessible::Role accessibilityChildRole() const override;
+	QString accessibilityChildName(int index) const override;
+	QRect accessibilityChildRect(int index) const override;
+	QAccessible::State accessibilityChildState(int index) const override;
+	bool accessibilityChildSupportsActions(int index) const override;
+	quintptr accessibilityChildIdentity(int index) const override;
+	int accessibilityChildIndexByIdentity(quintptr identity) const override;
+	void accessibilityChildActivate(quintptr identity) override;
+
 private:
 	static constexpr int kFramesCount = 32;
 

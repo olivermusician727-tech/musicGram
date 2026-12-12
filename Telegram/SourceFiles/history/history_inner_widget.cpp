@@ -5376,7 +5376,10 @@ void HistoryInner::elementTransferProgressChanged(
 						int(it - begin(active)));
 				}
 			}
-			if (percent >= 100) {
+			const auto bucketChanged
+				= view->updateAccessibleProgressBucket(percent);
+			if ((percent >= 100)
+				|| (bucketChanged && row == _accessibilityFocusedIndex)) {
 				accessibilityChildNameChanged(row);
 			}
 			return;

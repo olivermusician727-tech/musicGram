@@ -4011,4 +4011,17 @@ TextSelection FindSearchQueryHighlight(
 	return {};
 }
 
+bool Element::updateAccessibleProgressBucket(int percent) const {
+	const auto bucket = (percent < 0)
+		? -1
+		: (percent >= 100)
+		? 10
+		: (percent / 10);
+	if (_lastAccessibleProgressBucket == bucket) {
+		return false;
+	}
+	_lastAccessibleProgressBucket = bucket;
+	return true;
+}
+
 } // namespace HistoryView

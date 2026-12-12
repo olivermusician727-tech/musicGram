@@ -678,13 +678,14 @@ void WrapWidget::addProfileCallsButton() {
 	}) | rpl::take(
 		1
 	) | rpl::on_next([=] {
-		_topBar->addButton(
+		const auto call = _topBar->addButton(
 			base::make_unique_q<Ui::IconButton>(
 				_topBar,
 				(wrap() == Wrap::Layer
 					? st::infoLayerTopBarCall
-					: st::infoTopBarCall))
-		)->addClickHandler([=] {
+					: st::infoTopBarCall)));
+		call->setAccessibleName(tr::lng_profile_action_short_call(tr::now));
+		call->addClickHandler([=] {
 			Core::App().calls().startOutgoingCall(user, {});
 		});
 	}, _topBar->lifetime());

@@ -2763,4 +2763,32 @@ void Gif::ensureTranscribeButton() const {
 	}
 }
 
+ClickHandlerPtr Gif::transcribeButtonLink() const {
+	ensureTranscribeButton();
+	return _transcribe ? _transcribe->link() : nullptr;
+}
+
+QString Gif::transcribeButtonText() const {
+	ensureTranscribeButton();
+	if (!_transcribe) {
+		return QString();
+	}
+	const auto &entry = _data->session().api().transcribes().entry(
+		_realParent);
+	return (entry.shown && !entry.result.isEmpty())
+		? tr::lng_sr_hide_transcription(tr::now)
+		: tr::lng_sr_transcribe_to_text(tr::now);
+}
+
+QString Gif::transcribedText() const {
+	if (!_data->isVideoMessage()) {
+		return QString();
+	}
+	const auto &entry = _data->session().api().transcribes().entry(
+		_realParent);
+	return (entry.shown && !entry.pending && !entry.result.isEmpty())
+		? entry.result
+		: QString();
+}
+
 } // namespace HistoryView

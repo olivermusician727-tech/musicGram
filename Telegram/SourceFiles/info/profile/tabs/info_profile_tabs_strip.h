@@ -47,6 +47,36 @@ public:
 	[[nodiscard]] rpl::producer<QString> activated() const;
 	[[nodiscard]] rpl::producer<QString> contextMenuRequests() const;
 
+	QAccessible::Role accessibilityRole() override {
+		return QAccessible::Role::PageTabList;
+	}
+	std::optional<Qt::Orientation> accessibilityOrientation() const override {
+		return Qt::Horizontal;
+	}
+	bool accessibilitySelectionList() const override {
+		return true;
+	}
+	Qt::FocusPolicy accessibilityFocusPolicy() override {
+		return _buttons.empty() ? Qt::NoFocus : Qt::TabFocus;
+	}
+	int accessibilityChildCount() const override;
+	QAccessible::Role accessibilityChildRole() const override {
+		return QAccessible::Role::PageTab;
+	}
+	QString accessibilityChildName(int index) const override;
+	QRect accessibilityChildRect(int index) const override;
+	QAccessible::State accessibilityChildState(int index) const override;
+	bool accessibilityChildSupportsActions(int index) const override;
+	quintptr accessibilityChildIdentity(int index) const override;
+	int accessibilityChildIndexByIdentity(quintptr identity) const override;
+	void accessibilityChildSetFocus(quintptr identity) override;
+	void accessibilityChildActivate(quintptr identity) override;
+
+protected:
+	void focusInEvent(QFocusEvent *e) override;
+	void focusOutEvent(QFocusEvent *e) override;
+	void keyPressEvent(QKeyEvent *e) override;
+
 private:
 	struct Button {
 		StripTab tab;
@@ -112,6 +142,7 @@ private:
 	int _pressed = -1;
 	int _active = -1;
 	int _wasActive = -1;
+	int _focused = -1;
 	bool _contentValid = false;
 	bool _pointerAimed = false;
 

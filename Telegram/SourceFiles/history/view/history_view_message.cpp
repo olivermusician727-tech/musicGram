@@ -4316,19 +4316,23 @@ bool Message::getStateCommentsButton(
 }
 
 ClickHandlerPtr Message::commentsButtonLink() const {
-	if (!_comments || data()->isSending()) {
+	if (!hasCommentsButton() || data()->isSending()) {
 		return nullptr;
 	}
-	if (!_comments->link && data()->repliesAreComments()) {
-		_comments->link = createGoToCommentsLink();
-	} else if (!_comments->link && data()->externalReply()) {
-		_comments->link = prepareRightActionLink();
+	auto link = _comments ? _comments->link : ClickHandlerPtr();
+	if (!link && data()->repliesAreComments()) {
+		link = createGoToCommentsLink();
+	} else if (!link && data()->externalReply()) {
+		link = prepareRightActionLink();
 	}
-	return _comments->link;
+	if (_comments && !_comments->link) {
+		_comments->link = link;
+	}
+	return link;
 }
 
 QString Message::commentsButtonText() const {
-	if (!_comments) {
+	if (!hasCommentsButton()) {
 		return QString();
 	}
 	const auto views = data()->Get<HistoryMessageViews>();
@@ -4340,7 +4344,7 @@ QString Message::commentsButtonText() const {
 }
 
 QRect Message::commentsButtonGeometry() const {
-	if (!_comments || data()->isSending()) {
+	if (!hasCommentsButton() || data()->isSending()) {
 		return QRect();
 	}
 	const auto g = innerGeometry();

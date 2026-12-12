@@ -148,24 +148,29 @@ not_null<int64*> AddSizeLimitSlider(
 		[](Pair pair) { return pair.second; })->second;
 	const auto startLimit = currentLimit ? currentLimit : defaultValue;
 	const auto result = Ui::CreateChild<int64>(container.get(), startLimit);
-	Settings::AddButtonWithLabel(
+	const auto formatLimit = [](int64 value) {
+		return tr::lng_media_size_up_to(
+			tr::now,
+			lt_size,
+			(QString::number(value / kMegabyte)
+				+ ' '
+				+ tr::lng_size_megabytes(tr::now)));
+	};
+	const auto sizeRow = Settings::AddButtonWithLabel(
 		container,
 		tr::lng_media_size_limit(),
 		limits->events_starting_with_copy(
 			startLimit
-		) | rpl::map([](int64 value) {
-			return tr::lng_media_size_up_to(
-				tr::now,
-				lt_size,
-				(QString::number(value / kMegabyte)
-					+ ' '
-					+ tr::lng_size_megabytes(tr::now)));
-		}),
-		st::autoDownloadLimitButton
-	)->setAttribute(Qt::WA_TransparentForMouseEvents);
+		) | rpl::map(formatLimit),
+		st::autoDownloadLimitButton);
+	sizeRow->setAttribute(Qt::WA_TransparentForMouseEvents);
+	sizeRow->setFocusPolicy(Qt::NoFocus);
 	const auto slider = container->add(
 		object_ptr<Ui::MediaSlider>(container, st::autoDownloadLimitSlider),
 		st::autoDownloadLimitPadding);
+	slider->setFocusPolicy(Qt::TabFocus);
+	slider->setAccessibleName(tr::lng_sr_size_limit(tr::now));
+	slider->setAccessibleDescription(formatLimit(*result));
 	slider->resize(st::autoDownloadLimitSlider.seekSize);
 	slider->setPseudoDiscrete(
 		Export::View::kSizeValueCount,
@@ -173,6 +178,7 @@ not_null<int64*> AddSizeLimitSlider(
 		*result,
 		[=](int64 value) {
 			*result = value;
+			slider->setAccessibleDescription(formatLimit(value));
 			limits->fire_copy(value);
 		});
 	return result;

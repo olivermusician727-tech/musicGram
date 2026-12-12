@@ -315,6 +315,18 @@ public:
 	[[nodiscard]] virtual QString additionalInfoString() const {
 		return QString();
 	}
+	[[nodiscard]] virtual ClickHandlerPtr transcribeButtonLink() const {
+		return nullptr;
+	}
+	[[nodiscard]] virtual QString transcribeButtonText() const {
+		return QString();
+	}
+	[[nodiscard]] virtual QRect transcribeButtonGeometry() const {
+		return QRect();
+	}
+	[[nodiscard]] virtual QString transcribedText() const {
+		return QString();
+	}
 
 	void setInBubbleState(MediaInBubbleState state) {
 		_inBubbleState = state;

@@ -105,6 +105,10 @@ public:
 	bool hasHeavyPart() const override;
 	void unloadHeavyPart() override;
 
+	ClickHandlerPtr transcribeButtonLink() const override;
+	QString transcribeButtonText() const override;
+	QString transcribedText() const override;
+
 protected:
 	float64 dataProgress() const override;
 	bool dataFinished() const override;

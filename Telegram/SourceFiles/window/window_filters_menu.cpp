@@ -43,6 +43,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_controller.h"
 #include "window/window_filters_favorite.h"
 #include "window/window_main_menu.h"
+
+#include <QtGui/QAccessible>
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
 
@@ -619,6 +621,9 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 				isStatic,
 				paused));
 	}
+	if (id < 0) {
+		raw->setAccessibleName(tr::lng_sr_folders_setup(tr::now));
+	}
 	if (id >= 0) {
 		if (locked) {
 			// Surface a locked folder's premium-gated status and what pressing
@@ -699,6 +704,17 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 			case Qt::Key_Down: moveToFilter(1); break;
 			case Qt::Key_Home: moveToFilterEdge(1); break;
 			case Qt::Key_End: moveToFilterEdge(-1); break;
+			case Qt::Key_Return:
+			case Qt::Key_Enter:
+			case Qt::Key_Space: {
+				const auto keyEvent = static_cast<QKeyEvent*>(event.get());
+				if (!keyEvent->isAutoRepeat()) {
+					raw->clicked(keyEvent->modifiers(), Qt::LeftButton);
+					QAccessibleEvent alert(raw, QAccessible::Alert);
+					QAccessible::updateAccessibility(&alert);
+				}
+				break;
+			}
 			default: return base::EventFilterResult::Continue;
 			}
 			return base::EventFilterResult::Cancel;
@@ -719,6 +735,9 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 			openFiltersSettings();
 		}
 	});
+	if (id < 0) {
+		raw->setAccessibleName(tr::lng_sr_folders_setup(tr::now));
+	}
 	if (id >= 0) {
 		raw->setAcceptDrops(true);
 		raw->events(

@@ -208,6 +208,9 @@ void RevertAction::prepare() {
 	const auto w = std::clamp(goodWidth, _st.widthMin, _st.widthMax);
 	setMinWidth(w);
 	resizeToMenuWidth(w);
+	setText(tr::lng_ephemeral_revert(tr::now)
+		+ u" - "_q
+		+ tr::lng_ephemeral_revert_about(tr::now));
 }
 
 int RevertAction::countAboutWidth(int outerWidth) const {
@@ -512,6 +515,33 @@ void AddDocumentActions(
 				menu,
 				menu->st().menu,
 				Menu::RateTranscribeCallbackFactory(item)));
+		}
+	}
+	if (item
+		&& (document->isVoiceMessage() || document->isVideoMessage())
+		&& !sending
+		&& !item->isScheduled()
+		&& !item->isAdminLogEntry()
+		&& !(media && media->ttlSeconds())) {
+		auto &transcribes = session->api().transcribes();
+		const auto restricted = !session->premium()
+			&& !transcribes.onDevice(item);
+		const auto allowed = !restricted
+			|| transcribes.freeFor(item)
+			|| (transcribes.trialsSupport()
+				&& document->duration() <= transcribes.trialsMaxLengthMs());
+		if (allowed) {
+			const auto shown = transcribes.entry(item).shown;
+			const auto owner = &item->history()->owner();
+			menu->addAction(
+				shown
+					? tr::lng_sr_hide_transcription(tr::now)
+					: tr::lng_sr_transcribe_to_text(tr::now),
+				[=] {
+					if (const auto current = owner->message(contextId)) {
+						session->api().transcribes().toggle(current);
+					}
+				});
 		}
 	}
 	AddSaveDocumentAction(menu, item, document, list);
