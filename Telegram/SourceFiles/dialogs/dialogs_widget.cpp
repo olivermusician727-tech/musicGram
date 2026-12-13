@@ -4597,7 +4597,7 @@ bool Widget::showingSuggestionsDuringWidthAnimation() const {
 }
 
 bool Widget::searchHidesTopBarContent() const {
-	return _searchHasFocus
+	return searchActive()
 		|| _searchSuggestionsLocked
 		|| !_searchState.query.isEmpty()
 		|| _searchState.inChat;

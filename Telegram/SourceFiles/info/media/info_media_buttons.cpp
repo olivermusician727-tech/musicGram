@@ -235,11 +235,14 @@ not_null<Ui::SettingsButton*> AddButton(
 		sublist,
 		type);
 	if (openInWindow) {
-		Ui::InstallTooltip(result, [=] {
-			return Platform::IsMac()
-				? tr::lng_new_window_tooltip_cmd(tr::now)
-				: tr::lng_new_window_tooltip_ctrl(tr::now);
-		});
+		const auto tip = Platform::IsMac()
+			? tr::lng_new_window_tooltip_cmd(tr::now)
+			: tr::lng_new_window_tooltip_ctrl(tr::now);
+		Ui::InstallTooltip(result, [=] { return tip; });
+		// InstallTooltip populates QWidget::accessibleName when empty, which
+		// would shadow SettingsButton::_text (the actual button label + count).
+		result->setAccessibleName(QString());
+		result->setAccessibleDescription(tip);
 	}
 	AddContextMenuToButton(result, openInWindow);
 	result->addClickHandler([=](Qt::MouseButton mouse) {

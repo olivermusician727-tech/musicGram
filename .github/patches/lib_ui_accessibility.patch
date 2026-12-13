@@ -862,6 +862,23 @@ index 1b65178..e87bc49 100644
  #endif
  
  	SettingsButton *toggleOn(
+diff --git a/ui/widgets/menu/menu_item_base.h b/ui/widgets/menu/menu_item_base.h
+index 8e29d5d..d062d35 100644
+--- a/ui/widgets/menu/menu_item_base.h
++++ b/ui/widgets/menu/menu_item_base.h
+@@ -22,6 +22,12 @@ public:
+ 	Qt::FocusPolicy accessibilityFocusPolicy() override {
+ 		return Qt::ClickFocus;
+ 	}
++	QAccessible::Role accessibilityRole() override {
++		return QAccessible::MenuItem;
++	}
++	QString accessibilityName() override {
++		return text().isEmpty() ? RippleButton::accessibilityName() : text();
++	}
+ 
+ 	TriggeredSource lastTriggeredSource() const;
+ 
 diff --git a/ui/widgets/menu/menu_multiline_action.cpp b/ui/widgets/menu/menu_multiline_action.cpp
 index a35b79b..793158c 100644
 --- a/ui/widgets/menu/menu_multiline_action.cpp
@@ -874,6 +891,20 @@ index a35b79b..793158c 100644
  	updateMinWidth();
  	parent->widthValue() | rpl::on_next([=](int width) {
  		const auto top = _labelPosition.y();
+diff --git a/ui/widgets/menu/menu_separator.h b/ui/widgets/menu/menu_separator.h
+index 1844ab0..0863980 100644
+--- a/ui/widgets/menu/menu_separator.h
++++ b/ui/widgets/menu/menu_separator.h
+@@ -22,6 +22,9 @@ public:
+ 		const style::Menu &st,
+ 		const style::MenuSeparator &separator);
+ 
++	Qt::FocusPolicy accessibilityFocusPolicy() override {
++		return Qt::NoFocus;
++	}
+ 	QAccessible::Role accessibilityRole() override {
+ 		return QAccessible::Role::Separator;
+ 	}
 diff --git a/ui/widgets/pill_tabs.cpp b/ui/widgets/pill_tabs.cpp
 index 68aa17d..60f5802 100644
 --- a/ui/widgets/pill_tabs.cpp

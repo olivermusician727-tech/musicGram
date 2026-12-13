@@ -8987,6 +8987,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_sr_filter_remove" = "Remove: {name}";
 "lng_sr_auto_download_toggle" = "Toggle {name}";
 "lng_sr_size_limit" = "Size limit";
+"lng_sr_playback_position" = "Playback position";
+"lng_sr_repeat_none" = "Repeat: None";
+"lng_sr_repeat_one" = "Repeat: One";
+"lng_sr_repeat_all" = "Repeat: All";
 
 "lng_ai_compose_title" = "AI Editor";
 "lng_ai_compose_apply" = "Apply";

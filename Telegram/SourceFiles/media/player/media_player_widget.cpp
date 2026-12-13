@@ -92,9 +92,10 @@ Widget::Widget(
 	setupRightControls();
 
 	_volumeToggle->setAccessibleName(tr::lng_ringtones_box_volume(tr::now));
-	_repeatToggle->setAccessibleName(tr::lng_schedule_repeat_label(tr::now));
+	_repeatToggle->setAccessibleName(tr::lng_sr_repeat_none(tr::now));
 	_orderToggle->setAccessibleName(tr::lng_sr_playback_order(tr::now));
 	_close->setAccessibleName(tr::lng_sr_player_close(tr::now));
+	_playbackSlider->setAccessibleName(tr::lng_sr_playback_position(tr::now));
 
 	_nameLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
 	_timeLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -621,14 +622,17 @@ void Widget::updateRepeatToggleIcon() {
 			&st::mediaPlayerRepeatDisabledIconOver);
 		_repeatToggle->setRippleColorOverride(
 			&st::mediaPlayerRepeatDisabledRippleBg);
+		_repeatToggle->setAccessibleName(tr::lng_sr_repeat_none(tr::now));
 		break;
 	case RepeatMode::One:
 		_repeatToggle->setIconOverride(&st::mediaPlayerRepeatOneIcon);
 		_repeatToggle->setRippleColorOverride(nullptr);
+		_repeatToggle->setAccessibleName(tr::lng_sr_repeat_one(tr::now));
 		break;
 	case RepeatMode::All:
 		_repeatToggle->setIconOverride(nullptr);
 		_repeatToggle->setRippleColorOverride(nullptr);
+		_repeatToggle->setAccessibleName(tr::lng_sr_repeat_all(tr::now));
 		break;
 	}
 }

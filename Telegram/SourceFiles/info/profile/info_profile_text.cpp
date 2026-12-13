@@ -52,18 +52,20 @@ TextWithLabel CreateTextWithLabel(
 		std::move(nonEmptyText),
 		textSt,
 		stMenu));
-	labeled->setFocusPolicy(Qt::TabFocus);
+	labeled->setFocusPolicy(Qt::NoFocus);
 	rpl::combine(
 		rpl::duplicate(label),
 		rpl::duplicate(text)
 	) | rpl::on_next([=](
 			const TextWithEntities &labelValue,
 			const TextWithEntities &textValue) {
+		const auto empty = textValue.text.isEmpty();
+		labeled->setFocusPolicy(empty ? Qt::NoFocus : Qt::TabFocus);
 		labeled->setAccessibleName(
-			labelValue.text.isEmpty()
-				? textValue.text
-				: (textValue.text.isEmpty()
-					? QString()
+			empty
+				? QString()
+				: (labelValue.text.isEmpty()
+					? textValue.text
 					: u"%1: %2"_q.arg(labelValue.text, textValue.text)));
 	}, labeled->lifetime());
 	std::move(text) | rpl::on_next([=] {
