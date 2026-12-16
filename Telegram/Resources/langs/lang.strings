@@ -9014,7 +9014,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_sr_schedule_minute" = "Minute";
 "lng_sr_calendar_previous_month" = "Previous month";
 "lng_sr_calendar_next_month" = "Next month";
-"lng_sr_proxy_actions" = "Proxy actions";
 "lng_sr_proxy_deleted" = "Proxy deleted";
 "lng_sr_export_folder" = "Export folder";
 "lng_sr_export_dates" = "Export date range";
