@@ -8992,6 +8992,35 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_sr_repeat_one" = "Repeat: One";
 "lng_sr_repeat_all" = "Repeat: All";
 
+"lng_settings_accessibility" = "Accessibility Settings";
+"lng_settings_accessibility_voice_section" = "Voice Messages & Transcription";
+"lng_settings_accessibility_inline_transcribe" = "Show \"Transcribe to text\" button inline on voice messages";
+"lng_settings_accessibility_inline_transcribe_about" = "When disabled, Transcribe to text remains available in the message context menu.";
+"lng_settings_accessibility_grouped_section" = "Grouped Media & Albums";
+"lng_settings_accessibility_grouped_individual" = "Show grouped items individually in message list";
+"lng_settings_accessibility_grouped_together" = "Keep grouped posts together (navigate items with Tab)";
+
+"lng_sr_music" = "Music";
+"lng_sr_selected" = "Selected";
+"lng_sr_unselected" = "Unselected";
+"lng_sr_transcribing" = "Transcribing...";
+"lng_sr_dictated_message" = "Dictated message";
+"lng_sr_grouped_album#one" = "Album, {count} item";
+"lng_sr_grouped_album#other" = "Album, {count} items";
+"lng_sr_grouped_playlist#one" = "Playlist, {count} track";
+"lng_sr_grouped_playlist#other" = "Playlist, {count} tracks";
+"lng_sr_schedule_date" = "Schedule date";
+"lng_sr_schedule_hour" = "Hour";
+"lng_sr_schedule_minute" = "Minute";
+"lng_sr_calendar_previous_month" = "Previous month";
+"lng_sr_calendar_next_month" = "Next month";
+"lng_sr_proxy_actions" = "Proxy actions";
+"lng_sr_proxy_deleted" = "Proxy deleted";
+"lng_sr_export_folder" = "Export folder";
+"lng_sr_export_dates" = "Export date range";
+"lng_sr_export_size_limit" = "Size limit";
+"lng_sr_unblock" = "Unblock";
+
 "lng_ai_compose_title" = "AI Editor";
 "lng_ai_compose_apply" = "Apply";
 "lng_ai_compose_tab_translate" = "Translate";

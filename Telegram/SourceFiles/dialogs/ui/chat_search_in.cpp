@@ -461,6 +461,7 @@ void ChatSearchIn::updateSection(
 	}
 	section->image = std::move(image);
 	section->text.setMarkedText(st::dialogsSearchFromStyle, std::move(text));
+	section->outer->setAccessibleName(section->text.toString());
 }
 
 } // namespace Dialogs

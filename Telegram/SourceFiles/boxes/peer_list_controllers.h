@@ -61,6 +61,9 @@ public:
 	using PeerListRow::PeerListRow;
 
 	void setActionLink(const QString &action);
+	[[nodiscard]] QString rightActionAccessibleName() const override {
+		return _action;
+	}
 
 	void lazyInitialize(const style::PeerListItem &st) override;
 

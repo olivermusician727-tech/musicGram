@@ -227,6 +227,7 @@ public:
 		});
 	}
 	void setNavigationAnchor(not_null<QWidget*> widget);
+	bool handleNavigationKey(not_null<QKeyEvent*> e);
 
 protected:
 	void build(

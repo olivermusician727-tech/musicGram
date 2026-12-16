@@ -82,6 +82,7 @@ public:
 	void saveChanges(FnMut<void()> done) override;
 	[[nodiscard]] SendMenu::Details sendMenuDetails() const override;
 	bool processChosenSticker(ChatHelpers::FileChosen &&chosen) override;
+	bool processScrollKey(not_null<QKeyEvent*> e) override;
 
 	void showFinished() override;
 	void setInnerFocus() override;

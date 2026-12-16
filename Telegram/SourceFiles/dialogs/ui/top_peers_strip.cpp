@@ -24,6 +24,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_dialogs.h"
 #include "styles/style_widgets.h"
 
+#include <QtGui/QAccessible>
+#include <QtGui/QContextMenuEvent>
+#include <QtGui/QKeyEvent>
 #include <QtWidgets/QApplication>
 
 namespace Dialogs {
@@ -167,6 +170,7 @@ void TopPeersStrip::setupStrip() {
 	_strip.resize(0, st::topPeers.height);
 
 	_strip.setMouseTracking(true);
+	_strip.setFocusPolicy(Qt::TabFocus);
 
 	base::install_event_filter(&_strip, [=](not_null<QEvent*> e) {
 		const auto type = e->type();
@@ -546,16 +550,20 @@ bool TopPeersStrip::selectByKeyboard(Qt::Key direction) {
 			return true;
 		}
 	} else if (direction == Qt::Key_Left) {
-		if (_selected > 0) {
+		const auto step = style::RightToLeft() ? 1 : -1;
+		const auto next = _selected + step;
+		if (next >= 0 && next < _entries.size()) {
 			_selectionByKeyboard = true;
-			setSelected(_selected - 1);
+			setSelected(next);
 			scrollToSelected();
 			return true;
 		}
 	} else if (direction == Qt::Key_Right) {
-		if (_selected + 1 < _entries.size()) {
+		const auto step = style::RightToLeft() ? -1 : 1;
+		const auto next = _selected + step;
+		if (next >= 0 && next < _entries.size()) {
 			_selectionByKeyboard = true;
-			setSelected(_selected + 1);
+			setSelected(next);
 			scrollToSelected();
 			return true;
 		}
@@ -987,6 +995,9 @@ void TopPeersStrip::setSelected(int selected) {
 		}
 		_selected = selected;
 		update();
+		if (_selectionByKeyboard && selected >= 0) {
+			_strip.accessibilityChildFocused(selected);
+		}
 	}
 }
 
@@ -1016,6 +1027,188 @@ void TopPeersStrip::scrollToSelected() {
 		const auto height = _header.height() + st::topPeers.height;
 		_scrollToRequests.fire({ 0, height });
 	}
+}
+
+TopPeersStrip::Strip::Strip(not_null<TopPeersStrip*> owner)
+: RpWidget(owner)
+, _owner(owner) {
+}
+
+QAccessible::Role TopPeersStrip::Strip::accessibilityRole() {
+	return QAccessible::List;
+}
+
+int TopPeersStrip::Strip::accessibilityChildCount() const {
+	return int(_owner->_entries.size());
+}
+
+QAccessible::Role TopPeersStrip::Strip::accessibilityChildRole() const {
+	return QAccessible::ListItem;
+}
+
+QString TopPeersStrip::Strip::accessibilityChildName(int index) const {
+	if (index < 0 || index >= int(_owner->_entries.size())) {
+		return QString();
+	}
+	const auto &entry = _owner->_entries[index];
+	auto name = entry.name.toString();
+	if (entry.unread && !entry.badgeString.isEmpty()) {
+		name += u", "_q + entry.badgeString;
+	}
+	return name;
+}
+
+QRect TopPeersStrip::Strip::accessibilityChildRect(int index) const {
+	if (index < 0 || index >= int(_owner->_entries.size())) {
+		return QRect();
+	}
+	const auto layout = _owner->currentLayout();
+	const auto row = _owner->_expanded.current()
+		? (index / std::max(layout.inrow, 1))
+		: 0;
+	const auto scroll = _owner->scrollLeft();
+	const auto x = _owner->_expanded.current()
+		? layout.left(index, row, scroll)
+		: (index * layout.single - scroll);
+	const auto y = row * st::topPeers.height;
+	return QRect(x, y, layout.single, st::topPeers.height);
+}
+
+QAccessible::State TopPeersStrip::Strip::accessibilityChildState(
+		int index) const {
+	QAccessible::State state;
+	if (index < 0 || index >= int(_owner->_entries.size())) {
+		return state;
+	}
+	state.focusable = true;
+	if (hasFocus() && index == _owner->_selected) {
+		state.focused = true;
+		state.active = true;
+	}
+	return state;
+}
+
+bool TopPeersStrip::Strip::accessibilityChildSupportsActions(int index) const {
+	return (index >= 0 && index < int(_owner->_entries.size()));
+}
+
+quintptr TopPeersStrip::Strip::accessibilityChildIdentity(int index) const {
+	if (index < 0 || index >= int(_owner->_entries.size())) {
+		return 0;
+	}
+	return quintptr(_owner->_entries[index].id);
+}
+
+int TopPeersStrip::Strip::accessibilityChildIndexByIdentity(
+		quintptr identity) const {
+	const auto id = uint64(identity);
+	for (auto i = 0, count = int(_owner->_entries.size()); i != count; ++i) {
+		if (_owner->_entries[i].id == id) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+void TopPeersStrip::Strip::accessibilityChildSetFocus(quintptr identity) {
+	const auto index = accessibilityChildIndexByIdentity(identity);
+	if (index < 0) {
+		return;
+	}
+	setFocus();
+	_owner->_selectionByKeyboard = true;
+	_owner->setSelected(index);
+	_owner->scrollToSelected();
+}
+
+void TopPeersStrip::Strip::accessibilityChildActivate(quintptr identity) {
+	const auto index = accessibilityChildIndexByIdentity(identity);
+	if (index >= 0) {
+		_owner->_clicks.fire_copy(_owner->_entries[index].id);
+	}
+}
+
+void TopPeersStrip::Strip::accessibilityChildShowMenu(quintptr identity) {
+	const auto index = accessibilityChildIndexByIdentity(identity);
+	if (index < 0) {
+		return;
+	}
+	_owner->_selectionByKeyboard = true;
+	_owner->setSelected(index);
+	const auto rect = accessibilityChildRect(index);
+	const auto local = rect.center();
+	auto event = QContextMenuEvent(
+		QContextMenuEvent::Keyboard,
+		local,
+		mapToGlobal(local));
+	_owner->stripContextMenuEvent(&event);
+}
+
+void TopPeersStrip::Strip::focusInEvent(QFocusEvent *e) {
+	if (!_owner->_entries.empty()) {
+		_owner->_selectionByKeyboard = true;
+		if (_owner->_selected < 0
+			|| _owner->_selected >= int(_owner->_entries.size())) {
+			_owner->setSelected(0);
+		} else {
+			accessibilityChildFocused(_owner->_selected);
+		}
+		_owner->scrollToSelected();
+	}
+	RpWidget::focusInEvent(e);
+}
+
+void TopPeersStrip::Strip::focusOutEvent(QFocusEvent *e) {
+	update();
+	RpWidget::focusOutEvent(e);
+}
+
+void TopPeersStrip::Strip::keyPressEvent(QKeyEvent *e) {
+	if (_owner->_entries.empty()) {
+		RpWidget::keyPressEvent(e);
+		return;
+	}
+	const auto key = e->key();
+	if (key == Qt::Key_Left
+		|| key == Qt::Key_Right
+		|| key == Qt::Key_Up
+		|| key == Qt::Key_Down) {
+		if (_owner->selectByKeyboard(Qt::Key(key))) {
+			e->accept();
+			return;
+		}
+	} else if (key == Qt::Key_Home) {
+		_owner->_selectionByKeyboard = true;
+		_owner->setSelected(0);
+		_owner->scrollToSelected();
+		e->accept();
+		return;
+	} else if (key == Qt::Key_End) {
+		_owner->_selectionByKeyboard = true;
+		_owner->setSelected(int(_owner->_entries.size()) - 1);
+		_owner->scrollToSelected();
+		e->accept();
+		return;
+	} else if ((key == Qt::Key_Return
+			|| key == Qt::Key_Enter
+			|| key == Qt::Key_Space)
+		&& !e->isAutoRepeat()) {
+		if (_owner->chooseRow()) {
+			e->accept();
+			return;
+		}
+	} else if (key == Qt::Key_Menu
+		|| (key == Qt::Key_F10 && (e->modifiers() & Qt::ShiftModifier))
+		|| (key == Qt::Key_Space && (e->modifiers() & Qt::ControlModifier))) {
+		if (_owner->_selected >= 0
+			&& _owner->_selected < int(_owner->_entries.size())) {
+			accessibilityChildShowMenu(
+				quintptr(_owner->_entries[_owner->_selected].id));
+			e->accept();
+			return;
+		}
+	}
+	RpWidget::keyPressEvent(e);
 }
 
 } // namespace Dialogs

@@ -224,6 +224,9 @@ private:
 	void mouseReleaseEvent(QMouseEvent *e) override;
 	void mouseDoubleClickEvent(QMouseEvent *e) override;
 	void contextMenuEvent(QContextMenuEvent *e) override;
+	void focusInEvent(QFocusEvent *e) override;
+	void focusOutEvent(QFocusEvent *e) override;
+	void keyPressEvent(QKeyEvent *e) override;
 	void enterEventHook(QEnterEvent *e) override;
 	void leaveEventHook(QEvent *e) override;
 
@@ -355,6 +358,25 @@ private:
 		QContextMenuEvent *e,
 		ContextMenuSource source);
 
+	QAccessible::Role accessibilityRole() override;
+	int accessibilityChildCount() const override;
+	QAccessible::Role accessibilityChildRole() const override;
+	QString accessibilityChildName(int index) const override;
+	QRect accessibilityChildRect(int index) const override;
+	QAccessible::State accessibilityChildState(int index) const override;
+	bool accessibilityChildSupportsActions(int index) const override;
+	quintptr accessibilityChildIdentity(int index) const override;
+	int accessibilityChildIndexByIdentity(quintptr identity) const override;
+	void accessibilityChildSetFocus(quintptr identity) override;
+	void accessibilityChildActivate(quintptr identity) override;
+	void accessibilityChildShowMenu(quintptr identity) override;
+
+	[[nodiscard]] int accessibleItemCount() const;
+	[[nodiscard]] int findAccessibleRowNeighbor(int currentIndex, int key);
+	void setKeyboardFocusIndex(int index, bool announce = true);
+	void activateAccessibleItem(int index);
+	void showAccessibleItemMenu(int index);
+
 	void updateDragSelection();
 	void clearDragSelection();
 
@@ -461,6 +483,7 @@ private:
 	ReorderDescriptor _reorderDescriptor;
 	ContextMenuFactory _contextMenuFactory;
 	bool _inDragArea = false;
+	int _keyboardFocusIndex = -1;
 
 };
 

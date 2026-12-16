@@ -13,8 +13,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/fade_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "lang/lang_keys.h"
+#include "window/window_accessible_announcer.h"
 #include "styles/style_export.h"
 #include "styles/style_widgets.h"
+
+#include <cmath>
+#include <QtGui/QAccessible>
 
 namespace Export {
 namespace View {
@@ -29,6 +33,14 @@ public:
 	Row(QWidget *parent, Content::Row &&data);
 
 	void updateData(Content::Row &&data);
+
+	QAccessible::Role accessibilityRole() override;
+	QString accessibilityName() override;
+	QString accessibilityValue() const override;
+	bool accessibilityHasValueInterface() const override;
+	double accessibilityCurrentValue() const override;
+	double accessibilityMinimumValue() const override;
+	double accessibilityMaximumValue() const override;
 
 protected:
 	int resizeGetHeight(int newWidth) override;
@@ -71,6 +83,8 @@ private:
 	Instance _current;
 	std::vector<Instance> _old;
 	Ui::Animations::Basic _progressAnimation;
+	int _lastAnnouncedPercent = -1;
+	QString _lastAnnouncedId;
 
 };
 
@@ -80,11 +94,57 @@ ProgressWidget::Row::Row(QWidget *parent, Content::Row &&data)
 , _progressAnimation([=](crl::time now) {
 	return progressAnimationCallback(now);
 }) {
+	setFocusPolicy(Qt::TabFocus);
 	fillCurrentInstance();
+}
+
+QAccessible::Role ProgressWidget::Row::accessibilityRole() {
+	return QAccessible::ProgressBar;
+}
+
+QString ProgressWidget::Row::accessibilityName() {
+	const auto percent = std::clamp(
+		int(std::lround(_data.progress * 100.)),
+		0,
+		100);
+	auto parts = QStringList();
+	if (!_data.label.isEmpty()) {
+		parts.push_back(_data.label);
+	}
+	parts.push_back(u"%1%"_q.arg(percent));
+	if (!_data.info.isEmpty()) {
+		parts.push_back(_data.info);
+	}
+	return parts.join(u", "_q);
+}
+
+QString ProgressWidget::Row::accessibilityValue() const {
+	const auto percent = std::clamp(
+		int(std::lround(_data.progress * 100.)),
+		0,
+		100);
+	return u"%1%"_q.arg(percent);
+}
+
+bool ProgressWidget::Row::accessibilityHasValueInterface() const {
+	return true;
+}
+
+double ProgressWidget::Row::accessibilityCurrentValue() const {
+	return std::clamp(_data.progress * 100., 0., 100.);
+}
+
+double ProgressWidget::Row::accessibilityMinimumValue() const {
+	return 0.;
+}
+
+double ProgressWidget::Row::accessibilityMaximumValue() const {
+	return 100.;
 }
 
 void ProgressWidget::Row::updateData(Content::Row &&data) {
 	const auto wasId = _data.id;
+	const auto wasLabel = _data.label;
 	const auto nowId = data.id;
 	_data = std::move(data);
 	if (nowId.isEmpty()) {
@@ -101,6 +161,25 @@ void ProgressWidget::Row::updateData(Content::Row &&data) {
 	}
 	updateControlsGeometry(width());
 	update();
+
+	if (!nowId.isEmpty()) {
+		const auto percent = std::clamp(
+			int(std::lround(_data.progress * 100.)),
+			0,
+			100);
+		if (_lastAnnouncedId != nowId || wasLabel != _data.label) {
+			_lastAnnouncedId = nowId;
+			_lastAnnouncedPercent = percent;
+			accessibilityNameChanged();
+			accessibilityValueChanged();
+		} else if (_lastAnnouncedPercent < 0
+			|| percent == 100
+			|| std::abs(percent - _lastAnnouncedPercent) >= 10) {
+			_lastAnnouncedPercent = percent;
+			accessibilityValueChanged();
+			accessibilityNameChanged();
+		}
+	}
 }
 
 void ProgressWidget::Row::fillCurrentInstance() {
@@ -422,6 +501,7 @@ void ProgressWidget::showDone() {
 	) | rpl::to_empty
 	| rpl::start_to_stream(_doneClicks, _done->lifetime());
 	setupBottomButton(_done.get());
+	Window::AnnounceAccessibleAlert(this, tr::lng_export_about_done(tr::now));
 }
 
 ProgressWidget::~ProgressWidget() = default;

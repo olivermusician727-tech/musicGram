@@ -31,6 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_service_message.h"
 #include "history/history.h"
+#include "history/history_inner_widget_accessibility.h"
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
 #include "info/downloads/info_downloads_provider.h"
@@ -65,7 +66,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/inactive_press.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
+#include "ui/screen_reader_mode.h"
 #include "ui/ui_utility.h"
+#include "window/window_accessible_announcer.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
 
@@ -78,6 +81,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QMimeData>
 #include <QtWidgets/QApplication>
+#include <QtGui/QAccessible>
 #include <QtGui/QClipboard>
 
 namespace Info {
@@ -193,6 +197,7 @@ Main::Session &ListWidget::session() const {
 
 void ListWidget::start() {
 	setMouseTracking(true);
+	setFocusPolicy(Qt::TabFocus);
 
 	_controller->setSearchEnabledByContent(false);
 
@@ -571,6 +576,7 @@ void ListWidget::restart() {
 
 	_overLayout = nullptr;
 	_sections.clear();
+	_keyboardFocusIndex = -1;
 	_heavyLayouts.clear();
 	_rowsScrollCache.clear();
 	invalidateGlobalMediaSliceView();
@@ -1032,6 +1038,14 @@ void ListWidget::refreshRows() {
 		_checkMoveToOtherViewer.call();
 	}
 	mouseActionUpdate();
+	const auto countNow = accessibleItemCount();
+	if (countNow <= 0) {
+		_keyboardFocusIndex = -1;
+	} else if (_keyboardFocusIndex >= countNow) {
+		_keyboardFocusIndex = countNow - 1;
+	}
+	auto event = QAccessibleEvent(this, QAccessible::ObjectReorder);
+	QAccessible::updateAccessibility(&event);
 	update();
 }
 
@@ -3180,6 +3194,321 @@ void ListWidget::setExternalViewportHeight(int height) {
 	}
 	_externalViewportHeight = height;
 	checkMoveToOtherViewer();
+}
+
+int ListWidget::accessibleItemCount() const {
+	auto count = 0;
+	for (const auto &section : _sections) {
+		count += int(section.items().size());
+	}
+	return count;
+}
+
+int ListWidget::findAccessibleRowNeighbor(int currentIndex, int key) {
+	const auto count = accessibleItemCount();
+	if (count <= 0) {
+		return -1;
+	}
+	const auto rtl = style::RightToLeft();
+	if (key == Qt::Key_Home) {
+		return 0;
+	} else if (key == Qt::Key_End) {
+		return count - 1;
+	} else if (key == Qt::Key_Left) {
+		return rtl
+			? std::min(count - 1, currentIndex + 1)
+			: std::max(0, currentIndex - 1);
+	} else if (key == Qt::Key_Right) {
+		return rtl
+			? std::max(0, currentIndex - 1)
+			: std::min(count - 1, currentIndex + 1);
+	} else if (key == Qt::Key_PageUp || key == Qt::Key_PageDown) {
+		const auto delta = (key == Qt::Key_PageDown) ? 10 : -10;
+		return std::clamp(currentIndex + delta, 0, count - 1);
+	} else if (key != Qt::Key_Up && key != Qt::Key_Down) {
+		return currentIndex;
+	}
+	const auto currentGeom = itemGeometryByIndex(currentIndex);
+	const auto dir = (key == Qt::Key_Down) ? 1 : -1;
+	if (currentGeom.isEmpty()) {
+		return std::clamp(currentIndex + dir, 0, count - 1);
+	}
+	const auto currentCenterX = currentGeom.center().x();
+	const auto currentY = currentGeom.y();
+	auto bestIndex = -1;
+	auto bestDy = 0;
+	auto bestDx = 0;
+	auto flatIndex = 0;
+	for (const auto &section : _sections) {
+		for (const auto &item : section.items()) {
+			if (flatIndex != currentIndex) {
+				const auto geom = section.findItemDetails(item).geometry.translated(
+					0,
+					section.top());
+				const auto dy = (geom.y() - currentY) * dir;
+				if (dy > 0) {
+					const auto dx = std::abs(geom.center().x() - currentCenterX);
+					if (bestIndex < 0
+						|| dy < bestDy
+						|| (dy == bestDy && dx < bestDx)) {
+						bestIndex = flatIndex;
+						bestDy = dy;
+						bestDx = dx;
+					}
+				}
+			}
+			++flatIndex;
+		}
+	}
+	if (bestIndex >= 0) {
+		return bestIndex;
+	}
+	return std::clamp(currentIndex + dir, 0, count - 1);
+}
+
+void ListWidget::setKeyboardFocusIndex(int index, bool announce) {
+	const auto count = accessibleItemCount();
+	if (count <= 0) {
+		_keyboardFocusIndex = -1;
+		return;
+	}
+	index = std::clamp(index, 0, count - 1);
+	if (_keyboardFocusIndex == index && !announce) {
+		return;
+	}
+	_keyboardFocusIndex = index;
+	const auto geom = itemGeometryByIndex(index);
+	if (!geom.isEmpty()) {
+		_scrollToRequests.fire(std::max(0, geom.top() - st::infoMediaSkip));
+	}
+	if (announce && hasFocus()) {
+		accessibilityChildFocused(index);
+	}
+	update();
+}
+
+void ListWidget::activateAccessibleItem(int index) {
+	const auto layout = itemByIndex(index);
+	if (!layout) {
+		return;
+	}
+	const auto item = layout->getItem();
+	const auto selectionMode = hasSelectedItems() || _storiesAddToAlbumId;
+	if (selectionMode) {
+		toggleItemSelection(item);
+		accessibilityChildNameChanged(index);
+		accessibilityChildSelectionChanged(index);
+		const auto selected = _selected.contains(item);
+		Window::AnnounceAccessibleAlert(
+			this,
+			selected
+				? tr::lng_sr_selected(tr::now)
+				: tr::lng_sr_unselected(tr::now));
+		return;
+	}
+	const auto geom = itemGeometryByIndex(index);
+	const auto local = geom.isEmpty()
+		? QPoint(0, 0)
+		: QPoint(geom.width() / 2, geom.height() / 2);
+	auto link = layout->getState(local, {}).link;
+	if (!link && !geom.isEmpty()) {
+		link = layout->getState(QPoint(geom.width() / 4, geom.height() / 2), {}).link;
+	}
+	if (link) {
+		ActivateClickHandler(window(), link, {
+			Qt::LeftButton,
+			QVariant::fromValue(ClickHandlerContext{
+				.itemId = item->fullId(),
+				.sessionWindow = base::make_weak(
+					_controller->parentController()),
+			})
+		});
+		return;
+	}
+	if (const auto media = item->media()) {
+		if (const auto photo = media->photo()) {
+			openPhoto(photo, item->fullId());
+			return;
+		} else if (const auto document = media->document()) {
+			openDocument(document, item->fullId());
+			return;
+		}
+	}
+	_controller->parentController()->showPeerHistory(
+		item->history()->peer->id,
+		Window::SectionShow::Way::Forward,
+		item->fullId().msg);
+}
+
+void ListWidget::showAccessibleItemMenu(int index) {
+	const auto layout = itemByIndex(index);
+	if (!layout) {
+		return;
+	}
+	const auto item = layout->getItem();
+	const auto geom = itemGeometryByIndex(index);
+	const auto local = geom.isEmpty()
+		? QPoint(width() / 2, 0)
+		: geom.center();
+	const auto global = mapToGlobal(local);
+	_overState.item = item;
+	_overState.inside = true;
+	auto event = QContextMenuEvent(QContextMenuEvent::Keyboard, local, global);
+	showContextMenu(&event, ContextMenuSource::Other);
+}
+
+QAccessible::Role ListWidget::accessibilityRole() {
+	return QAccessible::List;
+}
+
+int ListWidget::accessibilityChildCount() const {
+	return accessibleItemCount();
+}
+
+QAccessible::Role ListWidget::accessibilityChildRole() const {
+	return QAccessible::ListItem;
+}
+
+QString ListWidget::accessibilityChildName(int index) const {
+	const auto layout = const_cast<ListWidget*>(this)->itemByIndex(index);
+	if (!layout) {
+		return QString();
+	}
+	const auto item = layout->getItem();
+	return HistoryView::MediaItemAccessibilityName(
+		item,
+		_selected.contains(item));
+}
+
+QRect ListWidget::accessibilityChildRect(int index) const {
+	return const_cast<ListWidget*>(this)->itemGeometryByIndex(index);
+}
+
+QAccessible::State ListWidget::accessibilityChildState(int index) const {
+	QAccessible::State state;
+	const auto layout = const_cast<ListWidget*>(this)->itemByIndex(index);
+	if (!layout) {
+		return state;
+	}
+	state.focusable = true;
+	if (hasFocus() && index == _keyboardFocusIndex) {
+		state.focused = true;
+		state.active = true;
+	}
+	const auto item = layout->getItem();
+	if (!_provider->hasSelectRestriction()) {
+		state.selectable = true;
+		state.selected = _selected.contains(item);
+	}
+	return state;
+}
+
+bool ListWidget::accessibilityChildSupportsActions(int index) const {
+	return (index >= 0 && index < accessibleItemCount());
+}
+
+quintptr ListWidget::accessibilityChildIdentity(int index) const {
+	const auto layout = const_cast<ListWidget*>(this)->itemByIndex(index);
+	return layout
+		? reinterpret_cast<quintptr>(layout->getItem().get())
+		: 0;
+}
+
+int ListWidget::accessibilityChildIndexByIdentity(quintptr identity) const {
+	if (!identity) {
+		return -1;
+	}
+	const auto target = reinterpret_cast<const HistoryItem*>(identity);
+	auto index = 0;
+	for (const auto &section : _sections) {
+		for (const auto &item : section.items()) {
+			if (item->getItem().get() == target) {
+				return index;
+			}
+			++index;
+		}
+	}
+	return -1;
+}
+
+void ListWidget::accessibilityChildSetFocus(quintptr identity) {
+	const auto index = accessibilityChildIndexByIdentity(identity);
+	if (index >= 0) {
+		setFocus();
+		setKeyboardFocusIndex(index, true);
+	}
+}
+
+void ListWidget::accessibilityChildActivate(quintptr identity) {
+	const auto index = accessibilityChildIndexByIdentity(identity);
+	if (index >= 0) {
+		activateAccessibleItem(index);
+	}
+}
+
+void ListWidget::accessibilityChildShowMenu(quintptr identity) {
+	const auto index = accessibilityChildIndexByIdentity(identity);
+	if (index >= 0) {
+		showAccessibleItemMenu(index);
+	}
+}
+
+void ListWidget::focusInEvent(QFocusEvent *e) {
+	const auto count = accessibleItemCount();
+	if (count > 0) {
+		if (_keyboardFocusIndex < 0 || _keyboardFocusIndex >= count) {
+			_keyboardFocusIndex = 0;
+		}
+		setKeyboardFocusIndex(_keyboardFocusIndex, true);
+	}
+	RpWidget::focusInEvent(e);
+}
+
+void ListWidget::focusOutEvent(QFocusEvent *e) {
+	update();
+	RpWidget::focusOutEvent(e);
+}
+
+void ListWidget::keyPressEvent(QKeyEvent *e) {
+	const auto count = accessibleItemCount();
+	if (count <= 0) {
+		RpWidget::keyPressEvent(e);
+		return;
+	}
+	if (_keyboardFocusIndex < 0 || _keyboardFocusIndex >= count) {
+		_keyboardFocusIndex = 0;
+	}
+	const auto key = e->key();
+	if (key == Qt::Key_Up
+		|| key == Qt::Key_Down
+		|| key == Qt::Key_Left
+		|| key == Qt::Key_Right
+		|| key == Qt::Key_Home
+		|| key == Qt::Key_End
+		|| key == Qt::Key_PageUp
+		|| key == Qt::Key_PageDown) {
+		const auto next = findAccessibleRowNeighbor(_keyboardFocusIndex, key);
+		if (next >= 0 && next < count) {
+			setKeyboardFocusIndex(next, true);
+		}
+		e->accept();
+		return;
+	} else if (key == Qt::Key_Return
+		|| key == Qt::Key_Enter
+		|| key == Qt::Key_Space) {
+		if (!e->isAutoRepeat()) {
+			activateAccessibleItem(_keyboardFocusIndex);
+		}
+		e->accept();
+		return;
+	} else if (key == Qt::Key_Menu
+		|| (key == Qt::Key_F10 && (e->modifiers() & Qt::ShiftModifier))
+		|| (key == Qt::Key_Space && (e->modifiers() & Qt::ControlModifier))) {
+		showAccessibleItemMenu(_keyboardFocusIndex);
+		e->accept();
+		return;
+	}
+	RpWidget::keyPressEvent(e);
 }
 
 } // namespace Media

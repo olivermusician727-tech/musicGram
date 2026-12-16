@@ -1206,6 +1206,7 @@ void CalendarBox::Title::setTextFromMonth(QDate month) {
 void CalendarBox::Title::setText(QString text) {
 	_text = std::move(text);
 	_textWidth = st::calendarTitleFont->width(_text);
+	setAccessibleName(_text);
 	update();
 }
 
@@ -1411,6 +1412,8 @@ void CalendarBox::jump(QPointer<IconButton> button) {
 }
 
 void CalendarBox::prepare() {
+	_previous->setAccessibleName(tr::lng_sr_calendar_previous_month(tr::now));
+	_next->setAccessibleName(tr::lng_sr_calendar_next_month(tr::now));
 	_previous->setClickedCallback([=] { goPreviousMonth(); });
 	_next->setClickedCallback([=] { goNextMonth(); });
 

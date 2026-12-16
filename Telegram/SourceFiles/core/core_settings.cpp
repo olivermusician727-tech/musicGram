@@ -416,7 +416,9 @@ QByteArray Settings::serialize() const {
 				return sum + Serialize::stringSize(code);
 			})
 		+ Serialize::stringSize(translateToCode)
-		+ sizeof(qint32); // _sendSilentByDefault
+		+ sizeof(qint32) // _sendSilentByDefault
+		+ sizeof(qint32) // _inlineTranscribeButton
+		+ sizeof(qint32); // _groupedMediaIndividual
 
 	auto result = QByteArray();
 	result.reserve(size);
@@ -602,7 +604,11 @@ QByteArray Settings::serialize() const {
 		for (const auto &code : skipTranslationLanguageCodes) {
 			stream << code;
 		}
-		stream << translateToCode << qint32(_sendSilentByDefault ? 1 : 0);
+		stream
+			<< translateToCode
+			<< qint32(_sendSilentByDefault ? 1 : 0)
+			<< qint32(_inlineTranscribeButton.current() ? 1 : 0)
+			<< qint32(_groupedMediaIndividual.current() ? 1 : 0);
 	}
 
 	Ensures(result.size() == size);
@@ -748,6 +754,8 @@ void Settings::addFromSerialized(
 	qint32 usePlatformTranslation = _usePlatformTranslation ? 1 : 0;
 	qint32 systemTextReplace = _systemTextReplace.current() ? 1 : 0;
 	auto sendSilentByDefault = qint32(0);
+	auto inlineTranscribeButton = qint32(1);
+	auto groupedMediaIndividual = qint32(1);
 	qint32 languageCodesFormat = 0;
 	QStringList skipTranslationLanguageCodes;
 	QString translateToCode;
@@ -1187,6 +1195,14 @@ void Settings::addFromSerialized(
 			&& !tailStream.atEnd()) {
 			tailStream >> sendSilentByDefault;
 		}
+		if (languageCodesFormat == kLanguageCodesFormat
+			&& !tailStream.atEnd()) {
+			tailStream >> inlineTranscribeButton;
+		}
+		if (languageCodesFormat == kLanguageCodesFormat
+			&& !tailStream.atEnd()) {
+			tailStream >> groupedMediaIndividual;
+		}
 	}
 	if (stream.status() != QDataStream::Ok) {
 		LOG(("App Error: "
@@ -1501,6 +1517,8 @@ void Settings::addFromSerialized(
 	_quickDialogAction = Dialogs::Ui::QuickDialogAction(quickDialogAction);
 	_notificationsVolume = notificationsVolume;
 	_sendSilentByDefault = (sendSilentByDefault == 1);
+	_inlineTranscribeButton = (inlineTranscribeButton != 0);
+	_groupedMediaIndividual = (groupedMediaIndividual != 0);
 }
 
 void Settings::clearPref(std::string_view key) {

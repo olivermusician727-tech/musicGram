@@ -45,6 +45,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "menu/menu_checked_action.h"
 #include "settings/cloud_password/settings_cloud_password_input.h"
+#include "settings/sections/settings_accessibility.h"
 #include "settings/sections/settings_advanced.h"
 #include "settings/sections/settings_business.h"
 #include "settings/sections/settings_calls.h"
@@ -436,6 +437,19 @@ void BuildSectionButtons(SectionBuilder &builder) {
 		.targetSection = AdvancedId(),
 		.icon = { &st::menuIconManage },
 		.keywords = { u"performance"_q, u"proxy"_q, u"experimental"_q },
+	});
+
+	builder.addSectionButton({
+		.title = tr::lng_settings_accessibility(),
+		.targetSection = AccessibilityId(),
+		.icon = { &st::menuIconInfo },
+		.keywords = {
+			u"accessibility"_q,
+			u"screen reader"_q,
+			u"nvda"_q,
+			u"transcribe"_q,
+			u"grouped"_q,
+		},
 	});
 
 	builder.addSectionButton({

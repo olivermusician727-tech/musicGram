@@ -5740,7 +5740,10 @@ void HistoryWidget::setupSendMenu(
 			} else {
 				action(value, details);
 			}
-		});
+		},
+		nullptr,
+		nullptr,
+		((button == _send.get()) ? _field->rawTextEdit().get() : nullptr));
 }
 
 void HistoryWidget::showAiComposeBox() {
@@ -9648,7 +9651,7 @@ void HistoryWidget::keyPressEvent(QKeyEvent *e) {
 		_scroll->keyPressEvent(e);
 	};
 	if (e->key() == Qt::Key_Escape) {
-		if (hasFocus()) {
+		if (_composeSearch || hasFocus()) {
 			escape();
 		} else {
 			e->ignore();

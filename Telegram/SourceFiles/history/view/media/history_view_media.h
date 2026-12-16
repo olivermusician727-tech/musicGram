@@ -328,6 +328,17 @@ public:
 		return QString();
 	}
 
+	[[nodiscard]] virtual int accessibleGroupPartsCount() const {
+		return 0;
+	}
+	[[nodiscard]] virtual HistoryItem *accessibleGroupPartItem(int index) const {
+		return nullptr;
+	}
+	[[nodiscard]] virtual ClickHandlerPtr accessibleGroupPartLink(
+			int index) const {
+		return nullptr;
+	}
+
 	void setInBubbleState(MediaInBubbleState state) {
 		_inBubbleState = state;
 	}

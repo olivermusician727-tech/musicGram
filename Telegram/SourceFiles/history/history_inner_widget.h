@@ -351,6 +351,10 @@ private:
 	friend class Tgw::ListTouch;
 
 	[[nodiscard]] const std::vector<Element*> &accessibleElements() const;
+	[[nodiscard]] auto accessibleRows() const
+		-> const std::vector<HistoryView::AccessibleHistoryRow> &;
+	[[nodiscard]] auto accessibleRowAt(int index) const
+		-> const HistoryView::AccessibleHistoryRow *;
 	void invalidateAccessibleElements();
 	[[nodiscard]] int accessibilityUnreadBarIndex() const;
 	void toggleMessageSelection();
@@ -623,15 +627,23 @@ private:
 	mutable base::flat_map<
 		not_null<const HistoryItem*>,
 		quintptr> _accessibilityIdentities;
+	mutable base::flat_map<
+		not_null<const HistoryItem*>,
+		quintptr> _accessibilityDateIdentities;
 	mutable quintptr _accessibilityIdentityCounter = 0;
 	mutable std::optional<std::vector<Element*>> _accessibleElements;
+	mutable std::optional<
+		std::vector<HistoryView::AccessibleHistoryRow>> _accessibleRows;
 	mutable const Element *_accessibilityUnreadBar = nullptr;
 	mutable int _accessibilityUnreadBarIndex = -1;
 	mutable const HistoryView::Element *_activeColumnsView = nullptr;
 	mutable std::vector<HistoryView::MessageSubItem> _activeColumns;
 	int _accessibilitySubItemIndex = -1;
 	mutable const HistoryView::Element *_activeInteractiveView = nullptr;
+	mutable HistoryItem *_activeInteractiveItem = nullptr;
 	mutable std::vector<HistoryView::InteractiveSubItem> _activeInteractiveSubItems;
+	mutable QDate _accessibilityLastItemDate;
+	mutable bool _accessibilityDateChangedOnFocus = false;
 
 	const not_null<HistoryWidget*> _widget;
 	const not_null<Ui::ElasticScroll*> _scroll;

@@ -80,9 +80,13 @@ public:
 	[[nodiscard]] bool handlesKeys() const;
 	[[nodiscard]] base::unique_qptr<Ui::RpWidget> createGhost();
 
+	QAccessible::Role accessibilityRole() override;
+	QString accessibilityName() override;
+
 protected:
 	void paintEvent(QPaintEvent *e) override;
 	void mousePressEvent(QMouseEvent *e) override;
+	void keyPressEvent(QKeyEvent *e) override;
 
 private:
 	struct Composed {
@@ -132,6 +136,7 @@ private:
 	void cancelStyle();
 	void reset();
 	void swapText(Fn<void()> apply);
+	void announceShown(bool immediate);
 
 	const std::shared_ptr<ChatHelpers::Show> _show;
 	const style::RecordBar &_st;
@@ -166,6 +171,8 @@ private:
 	QString _sendText;
 	QString _enhanceText;
 	QString _enhancingText;
+	QString _lastAnnouncedText;
+	crl::time _lastAnnounceTime = 0;
 	QRect _bar;
 	QRect _textRect;
 	Ui::Animations::Simple _appearAnimation;

@@ -301,6 +301,7 @@ void SettingsWidget::addLocationLabel(
 				tr::marked),
 			st::exportLocationLabel),
 		st::exportLocationPadding);
+	label->setAccessibleName(tr::lng_sr_export_folder(tr::now));
 	label->overrideLinkClickHandler([=] {
 		chooseFolder();
 	});
@@ -433,6 +434,7 @@ void SettingsWidget::addLimitsLabel(
 			std::move(datesText),
 			st::boxLabel),
 		st::exportLimitsPadding);
+	label->setAccessibleName(tr::lng_sr_export_dates(tr::now));
 
 	const auto removeTime = [](TimeId dateTime) {
 		return base::unixtime::serialize(
@@ -823,6 +825,8 @@ void SettingsWidget::addSizeSlider(
 			lt_size,
 			size);
 		label->setText(text);
+		slider->setAccessibleName(
+			tr::lng_sr_export_size_limit(tr::now) + u": "_q + size);
 	}, slider->lifetime());
 
 	_sizeLimitExtraHeight = SizeLimitFitsOptionLine(

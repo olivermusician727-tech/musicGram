@@ -169,11 +169,22 @@ void ContinuousSlider::keyPressEvent(QKeyEvent *e) {
 	const auto newValue = [&] {
 		constexpr auto kSmallStep = 0.01;
 		constexpr auto kLargeStep = 0.10;
+		const auto vertical = (height() > width());
 		switch (e->key()) {
-		case Qt::Key_Right:
-		case Qt::Key_Up: return changeBy(kSmallStep);
-		case Qt::Key_Left:
-		case Qt::Key_Down: return changeBy(-kSmallStep);
+		case Qt::Key_Right: return changeBy(kSmallStep);
+		case Qt::Key_Up:
+			if (vertical) {
+				return changeBy(kSmallStep);
+			}
+			e->ignore();
+			break;
+		case Qt::Key_Left: return changeBy(-kSmallStep);
+		case Qt::Key_Down:
+			if (vertical) {
+				return changeBy(-kSmallStep);
+			}
+			e->ignore();
+			break;
 		case Qt::Key_PageUp: return changeBy(kLargeStep);
 		case Qt::Key_PageDown: return changeBy(-kLargeStep);
 		case Qt::Key_Home: return changeBy(-1.);

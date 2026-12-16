@@ -405,11 +405,15 @@ void AbstractSection::build(
 		_showFinished.events());
 }
 
-void AbstractSection::keyPressEvent(QKeyEvent *e) {
+bool AbstractSection::handleNavigationKey(not_null<QKeyEvent*> e) {
 	if (!_keyNavigation) {
 		_keyNavigation = std::make_unique<KeyNavigation>(this);
 	}
-	if (!_keyNavigation->handle(e)) {
+	return _keyNavigation->handle(e);
+}
+
+void AbstractSection::keyPressEvent(QKeyEvent *e) {
+	if (!handleNavigationKey(e)) {
 		RpWidget::keyPressEvent(e);
 	}
 }

@@ -4439,7 +4439,8 @@ void ComposeControls::setupSendMenu(
 		},
 		sendAction,
 		&_st.tabbed.menu,
-		&_st.tabbed.icons);
+		&_st.tabbed.icons,
+		((button == _send.get()) ? _field->rawTextEdit().get() : nullptr));
 }
 
 void ComposeControls::initSendAsButton(

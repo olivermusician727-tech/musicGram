@@ -77,6 +77,8 @@ public:
 private:
 	struct Entry;
 	struct Layout;
+	class Strip;
+	friend class Strip;
 
 	int resizeGetHeight(int newWidth) override;
 
@@ -113,7 +115,32 @@ private:
 	void apply(Entry &entry, const TopPeersEntry &data);
 
 	Ui::RpWidget _header;
-	Ui::RpWidget _strip;
+	class Strip final : public Ui::RpWidget {
+	public:
+		explicit Strip(not_null<TopPeersStrip*> owner);
+
+		QAccessible::Role accessibilityRole() override;
+		int accessibilityChildCount() const override;
+		QAccessible::Role accessibilityChildRole() const override;
+		QString accessibilityChildName(int index) const override;
+		QRect accessibilityChildRect(int index) const override;
+		QAccessible::State accessibilityChildState(int index) const override;
+		bool accessibilityChildSupportsActions(int index) const override;
+		quintptr accessibilityChildIdentity(int index) const override;
+		int accessibilityChildIndexByIdentity(quintptr identity) const override;
+		void accessibilityChildSetFocus(quintptr identity) override;
+		void accessibilityChildActivate(quintptr identity) override;
+		void accessibilityChildShowMenu(quintptr identity) override;
+
+	protected:
+		void focusInEvent(QFocusEvent *e) override;
+		void focusOutEvent(QFocusEvent *e) override;
+		void keyPressEvent(QKeyEvent *e) override;
+
+	private:
+		const not_null<TopPeersStrip*> _owner;
+	};
+	Strip _strip;
 
 	std::vector<Entry> _entries;
 	rpl::variable<int> _count = 0;

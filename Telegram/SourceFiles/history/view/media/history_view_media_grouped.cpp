@@ -305,6 +305,33 @@ QRect GroupedMedia::groupItemRect(int index) const {
 	return {};
 }
 
+int GroupedMedia::accessibleGroupPartsCount() const {
+	return int(_parts.size());
+}
+
+HistoryItem *GroupedMedia::accessibleGroupPartItem(int index) const {
+	return (index >= 0 && index < int(_parts.size()))
+		? _parts[index].item.get()
+		: nullptr;
+}
+
+ClickHandlerPtr GroupedMedia::accessibleGroupPartLink(int index) const {
+	if (index < 0 || index >= int(_parts.size())) {
+		return nullptr;
+	}
+	const auto &part = _parts[index];
+	const auto probe = (_mode == Mode::Column)
+		? QPoint(
+			part.geometry.x() + std::min(16, part.geometry.width() / 4),
+			part.geometry.center().y())
+		: part.geometry.center();
+	return part.content->getStateGrouped(
+		part.geometry,
+		part.sides,
+		probe,
+		{}).link;
+}
+
 Media *GroupedMedia::lookupSpoilerTagMedia() const {
 	// Only Photo and Gif parts implement the spoiler tag methods, and they
 	// are the only kinds a Mode::Grid group holds. A Mode::Column group is

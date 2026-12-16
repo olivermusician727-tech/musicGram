@@ -196,6 +196,13 @@ bool Widget::processChosenSticker(ChatHelpers::FileChosen &&chosen) {
 	return _inner->processChosenSticker(std::move(chosen));
 }
 
+bool Widget::processScrollKey(not_null<QKeyEvent*> e) {
+	if (_inner->handleNavigationKey(e)) {
+		return true;
+	}
+	return ContentWidget::processScrollKey(e);
+}
+
 void Widget::showFinished() {
 	_inner->showFinished();
 

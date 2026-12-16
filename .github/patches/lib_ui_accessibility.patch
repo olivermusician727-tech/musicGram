@@ -862,6 +862,86 @@ index 1b65178..e87bc49 100644
  #endif
  
  	SettingsButton *toggleOn(
+diff --git a/ui/widgets/checkbox.cpp b/ui/widgets/checkbox.cpp
+index 6055f02..ffa8476 100644
+--- a/ui/widgets/checkbox.cpp
++++ b/ui/widgets/checkbox.cpp
+@@ -1119,6 +1119,8 @@ void Radiobutton::keyPressEvent(QKeyEvent *e) {
+ 		if (const auto strong = weak.get()) {
+ 			strong->setFocus(Qt::OtherFocusReason);
+ 		}
++	} else {
++		e->ignore();
+ 	}
+ }
+ 
+diff --git a/ui/widgets/fields/time_part_input.cpp b/ui/widgets/fields/time_part_input.cpp
+index 68a627c..0ee68bc 100644
+--- a/ui/widgets/fields/time_part_input.cpp
++++ b/ui/widgets/fields/time_part_input.cpp
+@@ -60,6 +60,23 @@ rpl::producer<QChar> TimePart::putNext() const {
+ }
+ 
+ void TimePart::keyPressEvent(QKeyEvent *e) {
++	if (e->key() == Qt::Key_Up || e->key() == Qt::Key_Down) {
++		const auto step = (e->key() == Qt::Key_Up) ? 1 : -1;
++		const auto now = number().value_or(0);
++		auto time = now + step;
++		const auto max = _maxValue + 1;
++		if (time < 0) {
++			time += max;
++		} else if (time >= max) {
++			time -= max;
++		}
++		setText((_maxValue == 59 && _maxDigits > 1)
++			? QString("%1").arg(time, _maxDigits, 10, QChar('0'))
++			: QString::number(time));
++		Ui::MaskedInputField::changed();
++		e->accept();
++		return;
++	}
+ 	const auto position = cursorPosition();
+ 	const auto selection = hasSelectedText();
+ 	if (!selection && !position) {
+diff --git a/ui/widgets/menu/menu.cpp b/ui/widgets/menu/menu.cpp
+index 829d708..6e11623 100644
+--- a/ui/widgets/menu/menu.cpp
++++ b/ui/widgets/menu/menu.cpp
+@@ -311,6 +311,8 @@ void Menu::keyPressEvent(QKeyEvent *e) {
+ 	const auto key = e->key();
+ 	if (!_keyPressDelegate || !_keyPressDelegate(key)) {
+ 		handleKeyPress(e);
++	} else {
++		e->accept();
+ 	}
+ }
+ 
+@@ -329,6 +331,9 @@ void Menu::handleKeyPress(not_null<QKeyEvent*> e) {
+ 		return;
+ 	}
+ 
++	const auto selectable = [](const base::unique_qptr<ItemBase> &item) {
++		return item->isEnabled() && !item->isSeparator();
++	};
+ 	const auto delta = (key == Qt::Key_Down ? 1 : -1);
+ 	auto start = selected ? selected->index() : -1;
+ 	if (start < 0 || start >= _items.size()) {
+@@ -342,12 +347,12 @@ void Menu::handleKeyPress(not_null<QKeyEvent*> e) {
+ 		} else if (newSelected >= _items.size()) {
+ 			newSelected -= _items.size();
+ 		}
+-	} while (newSelected != start
+-		&& (!_items[newSelected]->isEnabled()));
++	} while (newSelected != start && !selectable(_items[newSelected]));
+ 
+-	if (_items[newSelected]->isEnabled()) {
++	if (selectable(_items[newSelected])) {
+ 		setSelected(newSelected, false);
+ 	}
++	e->accept();
+ }
+ 
+ void Menu::clearSelection() {
 diff --git a/ui/widgets/menu/menu_item_base.h b/ui/widgets/menu/menu_item_base.h
 index 8e29d5d..d062d35 100644
 --- a/ui/widgets/menu/menu_item_base.h
@@ -1057,6 +1137,55 @@ index 0250517..f75338c 100644
  	int _activeIndex = 0;
  	float64 _showProgress = 1.;
  	float64 _showOpacity = 1.;
+diff --git a/ui/widgets/popup_menu.cpp b/ui/widgets/popup_menu.cpp
+index 6a41ea2..3e35b08 100644
+--- a/ui/widgets/popup_menu.cpp
++++ b/ui/widgets/popup_menu.cpp
+@@ -598,8 +598,14 @@ void PopupMenu::popupSubmenu(
+ }
+ 
+ void PopupMenu::forwardKeyPress(not_null<QKeyEvent*> e) {
++	if (_activeSubmenu) {
++		_activeSubmenu->forwardKeyPress(e);
++		return;
++	}
+ 	if (!handleKeyPress(e->key())) {
+ 		_menu->handleKeyPress(e);
++	} else {
++		e->accept();
+ 	}
+ }
+ 
+diff --git a/ui/widgets/time_input.cpp b/ui/widgets/time_input.cpp
+index 7be4b1e..5ecdfbc 100644
+--- a/ui/widgets/time_input.cpp
++++ b/ui/widgets/time_input.cpp
+@@ -143,6 +143,13 @@ TimeInput::TimeInput(
+ 		submitMinute);
+ }
+ 
++void TimeInput::setAccessibleNames(
++		const QString &hourName,
++		const QString &minuteName) {
++	_hour->setAccessibleName(hourName);
++	_minute->setAccessibleName(minuteName);
++}
++
+ void TimeInput::putNext(const object_ptr<TimePart> &field, QChar ch) {
+ 	field->setCursorPosition(0);
+ 	if (ch.unicode()) {
+diff --git a/ui/widgets/time_input.h b/ui/widgets/time_input.h
+index 3bd9aec..6f74efa 100644
+--- a/ui/widgets/time_input.h
++++ b/ui/widgets/time_input.h
+@@ -26,6 +26,7 @@ public:
+ 		const style::margins &stSeparatorPadding);
+ 
+ 	bool setFocusFast();
++	void setAccessibleNames(const QString &hourName, const QString &minuteName);
+ 	[[nodiscard]] rpl::producer<QString> value() const;
+ 	[[nodiscard]] rpl::producer<> submitRequests() const;
+ 	[[nodiscard]] rpl::producer<> focuses() const;
 diff --git a/ui/widgets/tooltip.cpp b/ui/widgets/tooltip.cpp
 index 6b55d38..abd52b3 100644
 --- a/ui/widgets/tooltip.cpp

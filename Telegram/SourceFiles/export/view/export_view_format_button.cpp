@@ -59,12 +59,14 @@ object_ptr<Ui::RoundButton> CreateFormatButton(
 	button->setText(rpl::combine(
 		state->value.value(),
 		tr::lng_export_option_html_and_json()
-	) | rpl::map([](Format format, const QString &both) {
+	) | rpl::map([=](Format format, const QString &both) {
 		const auto text = (format == Format::Html)
 			? u"HTML"_q
 			: (format == Format::Json)
 			? u"JSON"_q
 			: both;
+		button->setAccessibleName(
+			tr::lng_export_header_format(tr::now) + u": "_q + text);
 		return tr::marked(text).append(
 			Ui::Text::IconEmoji(&st::exportFormatDropdownArrow));
 	}));

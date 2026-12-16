@@ -2186,6 +2186,13 @@ QString Document::transcribeButtonText() const {
 		: tr::lng_sr_transcribe_to_text(tr::now);
 }
 
+QRect Document::transcribeButtonGeometry() const {
+	const auto voice = Get<HistoryDocumentVoice>();
+	return (voice && voice->transcribe)
+		? voice->transcribe->geometry()
+		: QRect();
+}
+
 QString Document::transcribedText() const {
 	const auto voice = Get<HistoryDocumentVoice>();
 	if (voice && !voice->transcribeText.isEmpty()) {

@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/qt/qt_key_modifiers.h"
 #include "base/call_delayed.h"
+#include "base/event_filter.h"
 #include "base/qthelp_regex.h"
 #include "base/qthelp_url.h"
 #include "boxes/abstract_box.h" // Ui::show().
@@ -53,6 +54,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
+#include "window/window_accessible_announcer.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_boxes.h"
@@ -1698,6 +1700,82 @@ void ProxiesBox::setupButtons(int id, not_null<ProxyRow*> button) {
 		handleRowEvent(id, e);
 	}, button->lifetime());
 
+	base::install_event_filter(button, [=](not_null<QEvent*> e) {
+		if (e->type() != QEvent::KeyPress) {
+			return base::EventFilterResult::Continue;
+		}
+		const auto k = static_cast<QKeyEvent*>(e.get());
+		const auto key = k->key();
+		if (key == Qt::Key_Up || key == Qt::Key_Down) {
+			const auto step = (key == Qt::Key_Down) ? 1 : -1;
+			const auto wrap = _wrap.data();
+			if (wrap) {
+				auto current = -1;
+				for (auto i = 0, count = wrap->count(); i != count; ++i) {
+					if (wrap->widgetAt(i) == button) {
+						current = i;
+						break;
+					}
+				}
+				if (current >= 0) {
+					for (auto idx = current + step;
+						idx >= 0 && idx < wrap->count();
+						idx += step) {
+						if (const auto target = dynamic_cast<ProxyRow*>(
+								wrap->widgetAt(idx).get())) {
+							target->setFocus(Qt::OtherFocusReason);
+							scrollToWidget(target);
+							return base::EventFilterResult::Cancel;
+						}
+					}
+				}
+			}
+		} else if ((key == Qt::Key_Delete || key == Qt::Key_Backspace)
+			&& !button->deleted()
+			&& !k->isAutoRepeat()) {
+			const auto wrap = _wrap.data();
+			if (wrap) {
+				auto current = -1;
+				for (auto i = 0, count = wrap->count(); i != count; ++i) {
+					if (wrap->widgetAt(i) == button) {
+						current = i;
+						break;
+					}
+				}
+				auto nextFocus = (ProxyRow*)nullptr;
+				if (current >= 0) {
+					for (auto idx = current + 1; idx < wrap->count(); ++idx) {
+						if (const auto row = dynamic_cast<ProxyRow*>(
+								wrap->widgetAt(idx).get());
+							row && !row->deleted()) {
+							nextFocus = row;
+							break;
+						}
+					}
+					if (!nextFocus) {
+						for (auto idx = current - 1; idx >= 0; --idx) {
+							if (const auto row = dynamic_cast<ProxyRow*>(
+									wrap->widgetAt(idx).get());
+								row && !row->deleted()) {
+								nextFocus = row;
+								break;
+							}
+						}
+					}
+				}
+				_controller->deleteItem(id);
+				if (nextFocus) {
+					nextFocus->setFocus(Qt::OtherFocusReason);
+				}
+				Window::AnnounceAccessibleAlert(
+					this,
+					tr::lng_sr_proxy_deleted(tr::now));
+				return base::EventFilterResult::Cancel;
+			}
+		}
+		return base::EventFilterResult::Continue;
+	});
+
 	button->clicks(
 	) | rpl::on_next([=] {
 		rowClicked(id);
@@ -2357,15 +2435,17 @@ void ProxiesBoxController::ShowApplyConfirmation(
 	const auto box = [=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(tr::lng_proxy_box_table_title());
 		box->setStyle(st::proxyApplyBox);
-		box->addTopButton(st::boxTitleClose, [=] {
+		const auto close = box->addTopButton(st::boxTitleClose, [=] {
 			box->closeBox();
 		});
+		close->setAccessibleName(tr::lng_close(tr::now));
 
 		if (ProxyDataIsShareable(proxy) && type != Type::Web) {
 			const auto account = controller
 				? &controller->session().account()
 				: &Core::App().activeAccount();
 			const auto top = box->addTopButton(st::boxTitleMenu);
+			top->setAccessibleName(tr::lng_sr_proxy_actions(tr::now));
 			const auto state = top->lifetime().make_state<
 				TopButtonMenuState>();
 			top->setClickedCallback([=] {
@@ -2435,6 +2515,13 @@ void ProxiesBoxController::ShowApplyConfirmation(
 						? table->st().defaultValue
 						: st::proxyApplyBoxValueMultiline),
 					st::defaultPopupMenu);
+				const auto raw = widget.data();
+				raw->setFocusPolicy(Qt::TabFocus);
+				rpl::duplicate(
+					label
+				) | rpl::on_next([=](const QString &labelText) {
+					raw->setAccessibleName(labelText + u": "_q + value);
+				}, raw->lifetime());
 				addRow(std::move(label), std::move(widget));
 			}
 		};
@@ -2469,6 +2556,12 @@ void ProxiesBoxController::ShowApplyConfirmation(
 				table->st().defaultValue,
 				st::defaultPopupMenu);
 			const auto statusLabel = statusWidget.data();
+			statusLabel->setFocusPolicy(Qt::TabFocus);
+			state->statusValue.value(
+			) | rpl::on_next([=](const TextWithEntities &text) {
+				statusLabel->setAccessibleName(
+					tr::lng_proxy_box_status(tr::now) + u": "_q + text.text);
+			}, statusLabel->lifetime());
 			addRow(tr::lng_proxy_box_status(), std::move(statusWidget));
 			const auto setUnavailable = [=] {
 				state->statusValue = TextWithEntities{

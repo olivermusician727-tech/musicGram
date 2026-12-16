@@ -46,6 +46,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/vertical_list.h"
 #include "window/section_widget.h"
+#include "window/window_accessible_announcer.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 
@@ -385,7 +386,10 @@ void BlockedBoxController::rowClicked(not_null<PeerListRow*> row) {
 
 void BlockedBoxController::rowRightActionClicked(
 		not_null<PeerListRow*> row) {
-	session().api().blockedPeers().unblock(row->peer());
+	const auto peer = row->peer();
+	Window::AnnounceAccessibleAlert(
+		tr::lng_sr_unblock(tr::now) + u": "_q + peer->name());
+	session().api().blockedPeers().unblock(peer);
 }
 
 void BlockedBoxController::applySlice(

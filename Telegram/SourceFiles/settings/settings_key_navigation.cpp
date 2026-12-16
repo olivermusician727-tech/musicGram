@@ -63,6 +63,9 @@ auto KeyNavigation::list() const -> std::vector<Entry> {
 			if (const auto link = dynamic_cast<Ui::LinkButton*>(widget)) {
 				return link;
 			}
+			if (const auto round = dynamic_cast<Ui::RoundButton*>(widget)) {
+				return round;
+			}
 			const auto abstract = dynamic_cast<Ui::AbstractButton*>(widget);
 			return (abstract && abstract->isListItem()) ? abstract : nullptr;
 		}();
@@ -168,6 +171,8 @@ bool KeyNavigation::handle(not_null<QKeyEvent*> e) {
 	};
 	const auto start = (selected >= 0)
 		? selected
+		: (focused >= 0)
+		? focused
 		: (hovered >= 0)
 		? hovered
 		: anchorIndex();
@@ -241,13 +246,15 @@ bool KeyNavigation::handle(not_null<QKeyEvent*> e) {
 			select(entries, bandStart((prev >= 0) ? prev : (count - 1)));
 		}
 	} else if ((key == Qt::Key_PageDown) || (key == Qt::Key_PageUp)) {
-		if (start < 0) {
-			return false;
-		}
+		const auto base = (start >= 0)
+			? start
+			: (key == Qt::Key_PageDown)
+			? firstVisible()
+			: bandStart(lastVisible());
 		const auto delta = (key == Qt::Key_PageDown)
 			? kPageSkip
 			: -kPageSkip;
-		select(entries, start + delta);
+		select(entries, bandStart(std::clamp(base + delta, 0, count - 1)));
 	}
 	return true;
 }
@@ -274,6 +281,11 @@ void KeyNavigation::select(const std::vector<Entry> &entries, int index) {
 	const auto widget = entries[index].widget;
 	_anchor = nullptr;
 	if (_selected.get() == widget.get()) {
+		if (Ui::ScreenReaderModeActive()
+			&& !widget->hasFocus()
+			&& (widget->focusPolicy() != Qt::NoFocus)) {
+			widget->setFocus(Qt::OtherFocusReason);
+		}
 		return;
 	}
 	for (const auto &entry : entries) {
@@ -307,6 +319,11 @@ void KeyNavigation::select(const std::vector<Entry> &entries, int index) {
 	apply();
 	RevealWidget(widget, st::settingsNavigationMargin);
 	apply();
+	if (Ui::ScreenReaderModeActive()
+		&& widget->isEnabled()
+		&& (widget->focusPolicy() != Qt::NoFocus)) {
+		widget->setFocus(Qt::OtherFocusReason);
+	}
 }
 
 void KeyNavigation::reselectFromHidden() {

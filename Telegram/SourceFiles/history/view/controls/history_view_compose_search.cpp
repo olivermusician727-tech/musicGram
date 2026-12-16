@@ -766,12 +766,14 @@ BottomBar::BottomBar(not_null<Ui::RpWidget*> parent, bool fastShowChooseFrom)
 	) | rpl::on_next([=](int current) {
 		const auto nextDisabled = (current <= 0) || (current >= _total);
 		const auto prevDisabled = (current <= 1);
-		_next.enabled = !nextDisabled;
-		_previous.enabled = !prevDisabled;
-		_next->setAttribute(Qt::WA_TransparentForMouseEvents, nextDisabled);
-		_previous->setAttribute(
-			Qt::WA_TransparentForMouseEvents,
-			prevDisabled);
+	_next.enabled = !nextDisabled;
+	_previous.enabled = !prevDisabled;
+	_next->setDisabled(nextDisabled);
+	_previous->setDisabled(prevDisabled);
+	_next->setAttribute(Qt::WA_TransparentForMouseEvents, nextDisabled);
+	_previous->setAttribute(
+		Qt::WA_TransparentForMouseEvents,
+		prevDisabled);
 		_next->setIconOverride(nextDisabled
 			? &st::calendarPreviousDisabled
 			: nullptr);
@@ -843,6 +845,9 @@ void BottomBar::updateText(int current) {
 	} else {
 		_counter->setText(tr::lng_search_messages_none(tr::now));
 	}
+	_showList->setAccessibleName(_counter->text().isEmpty()
+		? tr::lng_search_messages_none(tr::now)
+		: _counter->text());
 }
 
 rpl::producer<BottomBar::Index> BottomBar::showItemRequests() const {
@@ -1003,6 +1008,26 @@ ComposeSearch::Inner::Inner(
 			hideAnimated();
 		}
 	}, _topBar->lifetime());
+
+	const auto installEscape = [=](not_null<QWidget*> widget) {
+		base::install_event_filter(widget, [=](not_null<QEvent*> e) {
+			if (e->type() == QEvent::KeyPress) {
+				const auto k = static_cast<QKeyEvent*>(e.get());
+				if (k->key() == Qt::Key_Escape) {
+					if (!_list.container->isHidden()) {
+						Ui::Animations::HideWidgets({ _list.container.get() });
+					} else {
+						hideAnimated();
+					}
+					return base::EventFilterResult::Cancel;
+				}
+			}
+			return base::EventFilterResult::Continue;
+		});
+	};
+	installEscape(_topBar.get());
+	installEscape(_bottomBar.get());
+	installEscape(_list.container.get());
 
 	_apiSearch.newFounds(
 	) | rpl::on_next([=] {

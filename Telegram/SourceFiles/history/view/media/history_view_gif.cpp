@@ -2746,13 +2746,19 @@ bool Gif::needCornerStatusDisplay() const {
 
 void Gif::ensureTranscribeButton() const {
 	const auto media = _parent->data()->media();
+	const auto session = &_data->session();
+	const auto transcribes = &session->api().transcribes();
+	const auto restricted = !session->premium()
+		&& !transcribes->onDevice(_realParent);
 	if (_data->isVideoMessage()
 		&& (!media || !media->ttlSeconds())
 		&& !_parent->data()->isScheduled()
 		&& !_parent->data()->isAdminLogEntry()
 		&& (_parent->context() != Context::MediaEditor)
-		&& (_data->session().premium()
-			|| _data->session().api().transcribes().trialsSupport())) {
+		&& (!restricted
+			|| ((transcribes->freeFor(_realParent)
+					|| transcribes->trialsSupport())
+				&& (_data->duration() <= transcribes->trialsMaxLengthMs())))) {
 		if (!_transcribe) {
 			_transcribe = std::make_unique<TranscribeButton>(
 				_realParent,
@@ -2778,6 +2784,11 @@ QString Gif::transcribeButtonText() const {
 	return (entry.shown && !entry.result.isEmpty())
 		? tr::lng_sr_hide_transcription(tr::now)
 		: tr::lng_sr_transcribe_to_text(tr::now);
+}
+
+QRect Gif::transcribeButtonGeometry() const {
+	ensureTranscribeButton();
+	return _transcribe ? _transcribe->geometry() : QRect();
 }
 
 QString Gif::transcribedText() const {

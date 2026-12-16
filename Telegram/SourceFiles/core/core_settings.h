@@ -432,6 +432,26 @@ public:
 		_sendSilentByDefault = silent;
 	}
 
+	[[nodiscard]] bool inlineTranscribeButton() const {
+		return _inlineTranscribeButton.current();
+	}
+	[[nodiscard]] rpl::producer<bool> inlineTranscribeButtonValue() const {
+		return _inlineTranscribeButton.value();
+	}
+	void setInlineTranscribeButton(bool value) {
+		_inlineTranscribeButton = value;
+	}
+
+	[[nodiscard]] bool groupedMediaIndividual() const {
+		return _groupedMediaIndividual.current();
+	}
+	[[nodiscard]] rpl::producer<bool> groupedMediaIndividualValue() const {
+		return _groupedMediaIndividual.value();
+	}
+	void setGroupedMediaIndividual(bool value) {
+		_groupedMediaIndividual = value;
+	}
+
 	void setSendSubmitWay(Ui::InputSubmitSettings value) {
 		_sendSubmitWay = value;
 	}
@@ -1115,6 +1135,8 @@ private:
 	Window::Theme::AccentColors _themesAccentColors;
 	bool _lastSeenWarningSeen = false;
 	bool _sendSilentByDefault = false;
+	rpl::variable<bool> _inlineTranscribeButton = true;
+	rpl::variable<bool> _groupedMediaIndividual = true;
 	Ui::SendFilesWay _sendFilesWay = Ui::SendFilesWay();
 	rpl::variable<Ui::InputSubmitSettings> _sendSubmitWay
 		= Ui::InputSubmitSettings();

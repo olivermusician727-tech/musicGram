@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_transcribe_button.h"
 
 #include "api/api_transcribes.h"
+#include "window/window_accessibility.h"
 #include "apiwrap.h"
 #include "base/unixtime.h"
 #include "boxes/premium_preview_box.h"
@@ -384,9 +385,18 @@ ClickHandlerPtr TranscribeButton::link() {
 		auto &transcribes = session->api().transcribes();
 		if (session->premium()
 			|| (!summarize && transcribes.onDevice(item))) {
-			return summarize
-				? transcribes.toggleSummary(item)
-				: transcribes.toggle(item);
+			if (summarize) {
+				transcribes.toggleSummary(item);
+			} else {
+				const auto wasShown = transcribes.entry(item).shown;
+				transcribes.toggle(item);
+				const auto &entry = transcribes.entry(item);
+				if (!wasShown && (entry.requestId || entry.pending)) {
+					Window::AnnounceAccessibleAlert(
+						tr::lng_sr_transcribing(tr::now));
+				}
+			}
+			return;
 		}
 		const auto my = context.other.value<ClickHandlerContext>();
 		if (hasLock()) {
@@ -416,7 +426,13 @@ ClickHandlerPtr TranscribeButton::link() {
 			if (summarize) {
 				session->api().transcribes().toggleSummary(item);
 			} else {
-				session->api().transcribes().toggle(item);
+				const auto wasShown = transcribes.entry(item).shown;
+				transcribes.toggle(item);
+				const auto &entry = transcribes.entry(item);
+				if (!wasShown && (entry.requestId || entry.pending)) {
+					Window::AnnounceAccessibleAlert(
+						tr::lng_sr_transcribing(tr::now));
+				}
 			}
 		}
 	});

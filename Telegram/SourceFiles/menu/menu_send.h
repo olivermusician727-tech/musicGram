@@ -99,7 +99,8 @@ void SetupMenuAndShortcuts(
 	Fn<Details()> details,
 	Fn<void(Action, Details)> action,
 	const style::PopupMenu *stOverride = nullptr,
-	const style::ComposeIcons *iconsOverride = nullptr);
+	const style::ComposeIcons *iconsOverride = nullptr,
+	QWidget *field = nullptr);
 
 void SetupUnreadMentionsMenu(
 	not_null<Ui::RpWidget*> button,

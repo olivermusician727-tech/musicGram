@@ -107,6 +107,7 @@ public:
 
 	ClickHandlerPtr transcribeButtonLink() const override;
 	QString transcribeButtonText() const override;
+	QRect transcribeButtonGeometry() const override;
 	QString transcribedText() const override;
 
 protected:

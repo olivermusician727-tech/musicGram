@@ -146,7 +146,11 @@ void FillSendUntilOnlineMenu(
 			tr::lng_scheduled_send_until_online(tr::now),
 			std::move(callback),
 			&st::menuIconWhenOnline);
-		(*menu)->popup(QCursor::pos());
+		const auto cursor = QCursor::pos();
+		const auto pos = button->rect().contains(button->mapFromGlobal(cursor))
+			? cursor
+			: button->mapToGlobal(button->rect().center());
+		(*menu)->popup(pos);
 		return true;
 	});
 }
@@ -331,6 +335,8 @@ void ScheduleBox(
 
 	if (details.type == Type::ScheduledToUser) {
 		const auto sendUntilOnline = box->addTopButton(*style.topButtonStyle);
+		sendUntilOnline->setAccessibleName(
+			tr::lng_scheduled_send_until_online(tr::now));
 		const auto timestamp = Api::kScheduledUntilOnlineTimestamp;
 		FillSendUntilOnlineMenu(
 			sendUntilOnline.data(),

@@ -36,7 +36,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/slide_wrap.h"
 #include "ui/empty_userpic.h"
 #include "ui/painter.h"
+#include "ui/screen_reader_mode.h"
 #include "ui/ui_utility.h"
+
+#include <QtGui/QAccessible>
 
 #include "styles/style_boxes.h"
 #include "styles/style_dialogs.h"
@@ -1191,6 +1194,7 @@ PeerListContent::PeerListContent(
 , _controller(controller)
 , _rowHeight(_st.item.height)
 , _rowsScrollCache([this] { update(); }) {
+	setFocusPolicy(Qt::TabFocus);
 	Ui::SetupSelectingScroll(this, [=](int pixels) {
 		_scrollToRequests.fire({ _visibleTop + pixels, -1 });
 	}, [=](QPoint globalPosition) {
@@ -1647,6 +1651,8 @@ void PeerListContent::refreshRows() {
 		selectByMouse(QCursor::pos());
 	}
 	loadProfilePhotos();
+	auto event = QAccessibleEvent(this, QAccessible::ObjectReorder);
+	QAccessible::updateAccessibility(&event);
 	update();
 }
 
@@ -2386,6 +2392,10 @@ PeerListContent::SkipResult PeerListContent::selectSkip(int direction) {
 	update();
 
 	_selectedIndex = _selected.index.value;
+	if (_selected.index.value >= 0
+		&& (hasFocus() || Ui::ScreenReaderModeActive())) {
+		accessibilityChildFocused(_selected.index.value);
+	}
 	result.reallyMovedTo = _selected.index.value;
 	return result;
 }
@@ -2412,6 +2422,10 @@ void PeerListContent::selectLast() {
 	update();
 
 	_selectedIndex = _selected.index.value;
+	if (_selected.index.value >= 0
+		&& (hasFocus() || Ui::ScreenReaderModeActive())) {
+		accessibilityChildFocused(_selected.index.value);
+	}
 }
 
 rpl::producer<int> PeerListContent::selectedIndexValue() const {
@@ -2996,4 +3010,322 @@ void PeerListContentDelegate::peerListShowRowMenu(
 		bool highlightRow,
 		Fn<void(not_null<Ui::PopupMenu *>)> destroyed) {
 	_content->showRowMenu(row, highlightRow, std::move(destroyed));
+}
+
+QAccessible::Role PeerListContent::accessibilityRole() {
+	return QAccessible::List;
+}
+
+int PeerListContent::accessibilityChildCount() const {
+	return shownRowsCount();
+}
+
+QAccessible::Role PeerListContent::accessibilityChildRole() const {
+	return QAccessible::ListItem;
+}
+
+QString PeerListContent::accessibilityChildName(int index) const {
+	const auto row = const_cast<PeerListContent*>(this)->getRow(
+		RowIndex(index));
+	if (!row) {
+		return QString();
+	}
+	auto parts = QStringList();
+	if (const auto name = row->name().toString().trimmed(); !name.isEmpty()) {
+		parts.push_back(name);
+	}
+	if (const auto status = row->status().toString().trimmed();
+		!status.isEmpty()) {
+		parts.push_back(status);
+	}
+	return parts.join(u", "_q);
+}
+
+QRect PeerListContent::accessibilityChildRect(int index) const {
+	const auto count = shownRowsCount();
+	if (index < 0 || index >= count) {
+		return QRect();
+	}
+	const auto top = getRowTop(RowIndex(index));
+	const auto bottom = (index + 1 < count)
+		? getRowTop(RowIndex(index + 1))
+		: (top + _rowHeight);
+	return QRect(0, top, width(), std::max(bottom - top, _rowHeight));
+}
+
+QAccessible::State PeerListContent::accessibilityChildState(int index) const {
+	QAccessible::State state;
+	const auto row = const_cast<PeerListContent*>(this)->getRow(
+		RowIndex(index));
+	if (!row) {
+		return state;
+	}
+	state.disabled = row->disabled();
+	state.focusable = !row->disabled();
+	if (hasFocus() && _selected.index.value == index && _selected.element == 0) {
+		state.focused = true;
+		state.active = true;
+	}
+	if (row->checked()) {
+		state.checkable = true;
+		state.checked = true;
+	}
+	return state;
+}
+
+bool PeerListContent::accessibilityChildSupportsActions(int index) const {
+	const auto row = const_cast<PeerListContent*>(this)->getRow(
+		RowIndex(index));
+	return row && !row->disabled();
+}
+
+quintptr PeerListContent::accessibilityChildIdentity(int index) const {
+	const auto row = const_cast<PeerListContent*>(this)->getRow(
+		RowIndex(index));
+	return row ? quintptr(row->id()) : 0;
+}
+
+int PeerListContent::accessibilityChildIndexByIdentity(
+		quintptr identity) const {
+	const auto id = PeerListRowId(identity);
+	for (auto i = 0, count = shownRowsCount(); i != count; ++i) {
+		const auto row = const_cast<PeerListContent*>(this)->getRow(
+			RowIndex(i));
+		if (row && row->id() == id) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+void PeerListContent::accessibilityChildSetFocus(quintptr identity) {
+	const auto index = accessibilityChildIndexByIdentity(identity);
+	if (index < 0) {
+		return;
+	}
+	setFocus();
+	setSelected(Selected(index, 0));
+	const auto rect = accessibilityChildRect(index);
+	if (!rect.isEmpty()) {
+		_scrollToRequests.fire({ rect.top(), rect.bottom() + 1 });
+	}
+	accessibilityChildFocused(index);
+}
+
+void PeerListContent::accessibilityChildActivate(quintptr identity) {
+	const auto index = accessibilityChildIndexByIdentity(identity);
+	if (const auto row = getRow(RowIndex(index))) {
+		_lastMousePosition = std::nullopt;
+		_controller->rowClicked(row);
+	}
+}
+
+void PeerListContent::accessibilityChildShowMenu(quintptr identity) {
+	const auto index = accessibilityChildIndexByIdentity(identity);
+	if (const auto row = getRow(RowIndex(index))) {
+		const auto rect = accessibilityChildRect(index);
+		showRowMenu(
+			RowIndex(index),
+			row,
+			mapToGlobal(rect.center()),
+			true);
+	}
+}
+
+int PeerListContent::accessibilityChildColumnCount(int row) const {
+	const auto entry = const_cast<PeerListContent*>(this)->getRow(
+		RowIndex(row));
+	if (!entry
+		|| entry->elementsCount() <= 0
+		|| entry->rightActionAccessibleName().isEmpty()) {
+		return 0;
+	}
+	return 1;
+}
+
+QAccessible::Role PeerListContent::accessibilityChildSubItemRole() const {
+	return QAccessible::Button;
+}
+
+QAccessible::State PeerListContent::accessibilityChildSubItemState(
+		int row,
+		int column) const {
+	QAccessible::State state;
+	const auto entry = const_cast<PeerListContent*>(this)->getRow(
+		RowIndex(row));
+	if (!entry || column != 0) {
+		return state;
+	}
+	const auto disabled = entry->elementDisabled(1);
+	state.disabled = disabled;
+	state.focusable = !disabled;
+	if (hasFocus() && _selected.index.value == row && _selected.element == 1) {
+		state.focused = true;
+		state.active = true;
+	}
+	return state;
+}
+
+QRect PeerListContent::accessibilityChildSubItemRect(
+		int row,
+		int column) const {
+	const auto entry = const_cast<PeerListContent*>(this)->getRow(
+		RowIndex(row));
+	if (!entry || column != 0) {
+		return QRect();
+	}
+	return getElementRect(entry, RowIndex(row), 1);
+}
+
+QString PeerListContent::accessibilityChildSubItemName(
+		int row,
+		int column) const {
+	const auto entry = const_cast<PeerListContent*>(this)->getRow(
+		RowIndex(row));
+	if (!entry || column != 0) {
+		return QString();
+	}
+	return entry->rightActionAccessibleName();
+}
+
+bool PeerListContent::accessibilityChildSubItemSupportsActions(
+		int row,
+		int column) const {
+	const auto entry = const_cast<PeerListContent*>(this)->getRow(
+		RowIndex(row));
+	return entry && column == 0 && !entry->elementDisabled(1);
+}
+
+void PeerListContent::accessibilityChildSubItemSetFocus(int row, int column) {
+	if (column != 0 || !getRow(RowIndex(row))) {
+		return;
+	}
+	setFocus();
+	setSelected(Selected(row, 1));
+	const auto rect = accessibilityChildRect(row);
+	if (!rect.isEmpty()) {
+		_scrollToRequests.fire({ rect.top(), rect.bottom() + 1 });
+	}
+	accessibilityChildSubItemFocused(row, 0);
+}
+
+void PeerListContent::accessibilityChildSubItemActivate(int row, int column) {
+	if (column != 0) {
+		return;
+	}
+	if (const auto entry = getRow(RowIndex(row))) {
+		_lastMousePosition = std::nullopt;
+		_controller->rowElementClicked(entry, 1);
+	}
+}
+
+void PeerListContent::focusInEvent(QFocusEvent *e) {
+	if (shownRowsCount() > 0) {
+		if (_selected.index.value < 0
+			|| _selected.index.value >= shownRowsCount()) {
+			selectSkip(1);
+		} else {
+			accessibilityChildFocused(_selected.index.value);
+		}
+	}
+	RpWidget::focusInEvent(e);
+}
+
+void PeerListContent::focusOutEvent(QFocusEvent *e) {
+	update();
+	RpWidget::focusOutEvent(e);
+}
+
+void PeerListContent::keyPressEvent(QKeyEvent *e) {
+	const auto count = shownRowsCount();
+	if (count <= 0) {
+		RpWidget::keyPressEvent(e);
+		return;
+	}
+	const auto key = e->key();
+	if (key == Qt::Key_Up) {
+		selectSkip(-1);
+		e->accept();
+		return;
+	} else if (key == Qt::Key_Down) {
+		selectSkip(1);
+		e->accept();
+		return;
+	} else if (key == Qt::Key_PageUp) {
+		selectSkipPage(height(), -1);
+		e->accept();
+		return;
+	} else if (key == Qt::Key_PageDown) {
+		selectSkipPage(height(), 1);
+		e->accept();
+		return;
+	} else if (key == Qt::Key_Home) {
+		setSelected(Selected());
+		selectSkip(1);
+		e->accept();
+		return;
+	} else if (key == Qt::Key_End) {
+		selectLast();
+		e->accept();
+		return;
+	} else if (key == Qt::Key_Right || key == Qt::Key_Left) {
+		if (const auto row = getRow(_selected.index)) {
+			if (row->elementsCount() > 0
+				&& !row->rightActionAccessibleName().isEmpty()
+				&& !row->elementDisabled(1)) {
+				const auto forward = (key == Qt::Key_Right) != style::RightToLeft();
+				const auto nextElement = forward ? 1 : 0;
+				if (_selected.element != nextElement) {
+					setSelected(Selected(_selected.index, nextElement));
+					if (nextElement == 1) {
+						accessibilityChildSubItemFocused(_selected.index.value, 0);
+					} else {
+						accessibilityChildFocused(_selected.index.value);
+					}
+					e->accept();
+					return;
+				}
+			}
+		}
+	} else if ((key == Qt::Key_Return
+			|| key == Qt::Key_Enter
+			|| key == Qt::Key_Space)
+		&& !e->isAutoRepeat()) {
+		if (const auto row = getRow(_selected.index)) {
+			_lastMousePosition = std::nullopt;
+			if (_selected.element > 0) {
+				_controller->rowElementClicked(row, _selected.element);
+			} else {
+				_controller->rowClicked(row);
+			}
+			e->accept();
+			return;
+		}
+	} else if ((key == Qt::Key_Delete || key == Qt::Key_Backspace)
+		&& !e->isAutoRepeat()) {
+		if (const auto row = getRow(_selected.index)) {
+			if (row->elementsCount() > 0
+				&& !row->elementDisabled(1)
+				&& !row->rightActionAccessibleName().isEmpty()) {
+				_lastMousePosition = std::nullopt;
+				_controller->rowElementClicked(row, 1);
+				e->accept();
+				return;
+			}
+		}
+	} else if (key == Qt::Key_Menu
+		|| (key == Qt::Key_F10 && (e->modifiers() & Qt::ShiftModifier))
+		|| (key == Qt::Key_Space && (e->modifiers() & Qt::ControlModifier))) {
+		if (const auto row = getRow(_selected.index)) {
+			const auto rect = accessibilityChildRect(_selected.index.value);
+			showRowMenu(
+				_selected.index,
+				row,
+				mapToGlobal(rect.center()),
+				true);
+			e->accept();
+			return;
+		}
+	}
+	RpWidget::keyPressEvent(e);
 }

@@ -205,6 +205,11 @@ ChooseDateTimeBoxDescriptor ChooseDateTimeBox(
 
 	const auto dayEdit = state->day->rawTextEdit().get();
 	const auto dayAlign = args.style.dateFieldStyle->textAlign;
+	state->day->setAccessibleName(tr::lng_sr_schedule_date(tr::now));
+	dayEdit->setAccessibleName(tr::lng_sr_schedule_date(tr::now));
+	state->time->setAccessibleNames(
+		tr::lng_sr_schedule_hour(tr::now),
+		tr::lng_sr_schedule_minute(tr::now));
 
 	state->date.value(
 	) | rpl::on_next([=](QDate date) {
@@ -430,6 +435,8 @@ object_ptr<Ui::RpWidget> ChooseRepeatPeriod(
 			return (i != end(map)) ? i->text : map.back().text;
 		}();
 
+		button->setAccessibleName(
+			tr::lng_schedule_repeat_label(tr::now) + ' ' + text);
 		button->setMarkedText(result.append(' ').append(
 			tr::bold(text).append(
 				Ui::Text::IconEmoji(locked

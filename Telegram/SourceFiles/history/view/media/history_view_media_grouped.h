@@ -100,6 +100,9 @@ public:
 		return true;
 	}
 	QRect groupItemRect(int index) const override;
+	int accessibleGroupPartsCount() const override;
+	HistoryItem *accessibleGroupPartItem(int index) const override;
+	ClickHandlerPtr accessibleGroupPartLink(int index) const override;
 	bool enforceBubbleWidth() const override;
 	int contributedMaxMonospaceWidth() const override;
 

@@ -32,13 +32,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/message_field.h"
 #include "chat_helpers/stickers_emoji_pack.h"
 #include "core/application.h"
-#include "core/application.h"
 #include "core/click_handler_types.h"
+#include "core/core_settings.h"
 #include "core/file_utilities.h"
 #include "core/phone_click_handler.h"
 #include "history/history_item_components.h"
 #include "history/view/history_view_reply.h"
 #include "history/view/reactions/history_view_reactions_accessible_box.h"
+#include "window/window_accessibility.h"
 #include "window/window_session_controller.h"
 #include "data/components/factchecks.h"
 #include "data/components/sponsored_messages.h"
@@ -449,6 +450,13 @@ HistoryInner::HistoryInner(
 
 	setMouseTracking(true);
 	setAccessibleName(tr::lng_sr_message_list(tr::now));
+	rpl::merge(
+		Core::App().settings().groupedMediaIndividualValue() | rpl::to_empty,
+		Core::App().settings().inlineTranscribeButtonValue() | rpl::to_empty
+	) | rpl::on_next([=] {
+		invalidateAccessibleElements();
+		update();
+	}, lifetime());
 	Core::App().inAppKeyPressed(
 	) | rpl::on_next([=] {
 		registerReadMetricsActivity();
@@ -2571,6 +2579,7 @@ void HistoryInner::itemRemoved(not_null<const HistoryItem*> item) {
 		_accessibilitySelectionAnchor = nullptr;
 	}
 	_accessibilityIdentities.remove(item);
+	_accessibilityDateIdentities.remove(item);
 
 	if ((_dragSelFrom && _dragSelFrom->data() == item)
 		|| (_dragSelTo && _dragSelTo->data() == item)) {
@@ -4312,48 +4321,33 @@ void HistoryInner::keyPressEvent(QKeyEvent *e) {
 
 	const auto count = accessibilityChildCount();
 	if (count > 0 && Ui::ScreenReaderModeActive()) {
+		const auto &rows = accessibleRows();
+		const auto currentRow = accessibleRowAt(_accessibilityFocusedIndex);
 		if (_accessibilityFocusedItem) {
-			const auto elements = accessibleElements();
-			const auto barIndex
-				= accessibilityUnreadBarIndex();
-			if (HistoryView::AccessibilityItemAtIndex(
-					_accessibilityFocusedIndex,
-					elements,
-					barIndex) != _accessibilityFocusedItem) {
-				// The focused item is still the same message, but
-				// its index in accessibleElements() shifted (the list
-				// was mutated since the last navigation, possibly by
-				// an unread bar appearing right at the cached index).
-				// Repair the cached index in-place without emitting a
-				// focus change — the framework still thinks the
-				// focused child is _accessibilityFocusedItem and we
-				// are only catching up our bookkeeping. If the item
-				// is not in the loaded slice anymore the index is
-				// invalidated instead: selection and media actions
-				// dispatch by index, and a stale one would silently
-				// operate on whatever unrelated row occupies it now.
+			if (!currentRow
+				|| currentRow->kind
+					== HistoryView::AccessibleHistoryRow::Kind::UnreadBar
+				|| currentRow->kind
+					== HistoryView::AccessibleHistoryRow::Kind::DateHeader
+				|| currentRow->item.get() != _accessibilityFocusedItem) {
 				_accessibilityFocusedIndex = -1;
 				_accessibilitySubItemIndex = -1;
-				for (auto i = 0, n = int(elements.size());
-					i < n; ++i) {
-					if (elements[i]->data().get()
-						== _accessibilityFocusedItem) {
-						_accessibilityFocusedIndex =
-							(barIndex >= 0 && i >= barIndex)
-							? (i + 1)
-							: i;
+				for (auto i = 0, n = int(rows.size()); i < n; ++i) {
+					if ((rows[i].kind == HistoryView::AccessibleHistoryRow::Kind::Message
+							|| rows[i].kind == HistoryView::AccessibleHistoryRow::Kind::GroupPart)
+						&& rows[i].item.get() == _accessibilityFocusedItem) {
+						_accessibilityFocusedIndex = i;
 						break;
 					}
 				}
 			}
 		} else if (_accessibilityFocusedIndex >= 0) {
-			// A nonnegative index with no cached item means the unread
-			// bar was focused. Follow the bar to wherever it sits now
-			// (rows inserted or removed above shift its index), or
-			// invalidate the focus when the bar is gone: the row that
-			// occupies the old index was never announced to the user.
-			_accessibilityFocusedIndex = accessibilityUnreadBarIndex();
-			_accessibilitySubItemIndex = -1;
+			if (!currentRow
+				|| (currentRow->kind != HistoryView::AccessibleHistoryRow::Kind::UnreadBar
+					&& currentRow->kind != HistoryView::AccessibleHistoryRow::Kind::DateHeader)) {
+				_accessibilityFocusedIndex = accessibilityUnreadBarIndex();
+				_accessibilitySubItemIndex = -1;
+			}
 		}
 		const auto modifiers = e->modifiers()
 			& ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
@@ -4468,13 +4462,12 @@ void HistoryInner::keyPressEvent(QKeyEvent *e) {
 		if (newIndex != _accessibilityFocusedIndex
 			&& newIndex >= 0
 			&& newIndex < count) {
-			const auto elements = accessibleElements();
-			const auto barIndex
-				= accessibilityUnreadBarIndex();
-			const auto item = HistoryView::AccessibilityItemAtIndex(
-				newIndex,
-				elements,
-				barIndex);
+			const auto targetRow = accessibleRowAt(newIndex);
+			const auto item = (targetRow
+				&& (targetRow->kind == HistoryView::AccessibleHistoryRow::Kind::Message
+					|| targetRow->kind == HistoryView::AccessibleHistoryRow::Kind::GroupPart))
+				? targetRow->item.get()
+				: nullptr;
 			if (shiftRange) {
 				extendAccessibilitySelection(
 					_accessibilityFocusedIndex,
@@ -4509,13 +4502,10 @@ void HistoryInner::keyPressEvent(QKeyEvent *e) {
 			return;
 		}
 
-		if (e->key() == Qt::Key_Space) {
-			// Ctrl+Space toggles selection of the focused message and
-			// thereby enters "selection mode". While any message stays
-			// selected, plain Space keeps toggling (mirroring how mouse
-			// clicks work for sighted users once selection is active);
-			// with nothing selected it plays/pauses the focused media.
-			if (modifiers == Qt::ControlModifier) {
+		if (e->key() == Qt::Key_Space
+			|| e->key() == Qt::Key_Return
+			|| e->key() == Qt::Key_Enter) {
+			if (e->key() == Qt::Key_Space && modifiers == Qt::ControlModifier) {
 				_accessibilitySelectionAnchor = nullptr;
 				toggleMessageSelection();
 				e->accept();
@@ -4524,11 +4514,18 @@ void HistoryInner::keyPressEvent(QKeyEvent *e) {
 				if (hasSelectedItems()) {
 					_accessibilitySelectionAnchor = nullptr;
 					toggleMessageSelection();
-				} else {
+					e->accept();
+					return;
+				} else if (e->key() == Qt::Key_Space) {
 					playPauseFocusedMedia();
+					e->accept();
+					return;
+				} else if (const auto row = accessibleRowAt(_accessibilityFocusedIndex);
+					row && row->kind == HistoryView::AccessibleHistoryRow::Kind::GroupPart) {
+					playPauseFocusedMedia();
+					e->accept();
+					return;
 				}
-				e->accept();
-				return;
 			}
 		}
 	}
@@ -5089,7 +5086,8 @@ HistoryInner::~HistoryInner() {
 }
 
 bool HistoryInner::focusNextPrevChild(bool next) {
-	if (hasSelectedItems() || hasSelectedText()) {
+	if (!Ui::ScreenReaderModeActive()
+		&& (hasSelectedItems() || hasSelectedText())) {
 		clearSelected();
 		return true;
 	}
@@ -5359,11 +5357,12 @@ void HistoryInner::elementTransferProgressChanged(
 	if (!Ui::ScreenReaderModeActive()) {
 		return;
 	}
-	const auto &elements = accessibleElements();
-	const auto barIndex = accessibilityUnreadBarIndex();
-	for (auto i = 0, n = int(elements.size()); i != n; ++i) {
-		if (elements[i] == view.get()) {
-			const auto row = (barIndex >= 0 && i >= barIndex) ? (i + 1) : i;
+	const auto &rows = accessibleRows();
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
+	for (auto row = 0, n = int(rows.size()); row != n; ++row) {
+		if (rows[row].view == view.get()
+			&& (rows[row].kind == Kind::Message
+				|| rows[row].kind == Kind::GroupPart)) {
 			if (accessibilityChildHasValue(row)) {
 				accessibilityChildValueChanged(row);
 				const auto &active = computeActiveColumns(row);
@@ -5382,7 +5381,6 @@ void HistoryInner::elementTransferProgressChanged(
 				|| (bucketChanged && row == _accessibilityFocusedIndex)) {
 				accessibilityChildNameChanged(row);
 			}
-			return;
 		}
 	}
 }
@@ -6325,6 +6323,13 @@ void HistoryInner::setAccessibilityFocusedItem(
 		&& _accessibilityFocusedItem == item) {
 		return;
 	}
+	const auto nextDate = item ? item->dateTime().date() : QDate();
+	_accessibilityDateChangedOnFocus = nextDate.isValid()
+		&& _accessibilityLastItemDate.isValid()
+		&& (nextDate != _accessibilityLastItemDate);
+	if (nextDate.isValid()) {
+		_accessibilityLastItemDate = nextDate;
+	}
 	_accessibilityFocusedIndex = index;
 	_accessibilityFocusedItem = item;
 	_accessibilitySubItemIndex = -1;
@@ -6348,35 +6353,27 @@ void HistoryInner::toggleMessageSelection() {
 void HistoryInner::changeAccessibilitySelection(
 		int index,
 		SelectAction action) {
-	const auto barIndex = accessibilityUnreadBarIndex();
-	if (index < 0 || (barIndex >= 0 && index == barIndex)) {
+	const auto r = accessibleRowAt(index);
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
+	if (!r || (r->kind != Kind::Message && r->kind != Kind::GroupPart)) {
 		return;
 	}
-	const auto elements = accessibleElements();
-	const auto elementIndex = (barIndex >= 0 && index > barIndex)
-		? (index - 1)
-		: index;
-	if (elementIndex < 0 || elementIndex >= int(elements.size())) {
-		return;
-	}
-	const auto item = elements[elementIndex]->data();
-	// Growing the selection respects the same restriction the mouse
-	// paths check; deselecting an already selected message stays
-	// possible even after a restriction became active, matching them.
+	const auto item = r->item;
+	const auto isPart = (r->kind == Kind::GroupPart);
+	const auto wasSelected = isPart
+		? _selected.contains(item)
+		: isSelectedAsGroup(&_selected, item);
 	const auto selecting = (action == SelectAction::Select)
-		|| ((action == SelectAction::Invert)
-			&& !isSelectedAsGroup(&_selected, item));
+		|| ((action == SelectAction::Invert) && !wasSelected);
 	if (selecting && hasSelectRestriction()) {
 		return;
 	}
-	// Detect the change by container size, not by the group membership
-	// flip: deselecting a partially selected album really mutates the
-	// selection while isSelectedAsGroup() stays false both before and
-	// after. Selection changes here are pure adds or removes, so an
-	// unchanged size means nothing changed and no repaint, top bar
-	// update or announcement is due.
 	const auto sizeBefore = _selected.size();
-	changeSelectionAsGroup(&_selected, item, action);
+	if (isPart) {
+		changeSelection(&_selected, item, action);
+	} else {
+		changeSelectionAsGroup(&_selected, item, action);
+	}
 	if (_selected.size() == sizeBefore) {
 		return;
 	}
@@ -6385,22 +6382,23 @@ void HistoryInner::changeAccessibilitySelection(
 	_widget->updateTopBarSelection();
 	accessibilityChildSelectionChanged(index);
 	accessibilityChildNameChanged(index);
+	const auto nowSelected = isPart
+		? _selected.contains(item)
+		: isSelectedAsGroup(&_selected, item);
+	Window::AnnounceAccessibleAlert(nowSelected
+		? tr::lng_sr_selected(tr::now)
+		: tr::lng_sr_unselected(tr::now));
 }
 
 void HistoryInner::extendAccessibilitySelection(
 		int oldIndex,
 		int newIndex) {
-	// Windows-Explorer-style Shift+arrow range selection. The anchor is
-	// the row the current range grows from: re-established here whenever
-	// it is missing, no longer listed or the selection is empty, so an
-	// interrupted or cancelled range simply starts a fresh one at the
-	// focused row. Growing away from the anchor selects the row being
-	// entered (and the origin row on the first step), stepping back
-	// towards it deselects the row being left.
-	const auto elements = accessibleElements();
-	const auto barIndex = accessibilityUnreadBarIndex();
-	const auto itemAt = [&](int index) {
-		return HistoryView::AccessibilityItemAtIndex(index, elements, barIndex);
+	const auto itemAt = [&](int index) -> HistoryItem* {
+		const auto r = accessibleRowAt(index);
+		using Kind = HistoryView::AccessibleHistoryRow::Kind;
+		return (r && (r->kind == Kind::Message || r->kind == Kind::GroupPart))
+			? r->item.get()
+			: nullptr;
 	};
 	if (oldIndex < 0) {
 		_accessibilitySelectionAnchor = itemAt(newIndex);
@@ -6409,12 +6407,13 @@ void HistoryInner::extendAccessibilitySelection(
 	}
 	auto anchorIndex = -1;
 	if (_accessibilitySelectionAnchor && hasSelectedItems()) {
-		for (auto i = 0, n = int(elements.size()); i != n; ++i) {
-			if (elements[i]->data().get()
-				== _accessibilitySelectionAnchor) {
-				anchorIndex = (barIndex >= 0 && i >= barIndex)
-					? (i + 1)
-					: i;
+		const auto &rows = accessibleRows();
+		using Kind = HistoryView::AccessibleHistoryRow::Kind;
+		for (auto i = 0, n = int(rows.size()); i != n; ++i) {
+			if ((rows[i].kind == Kind::Message
+					|| rows[i].kind == Kind::GroupPart)
+				&& rows[i].item.get() == _accessibilitySelectionAnchor) {
+				anchorIndex = i;
 				break;
 			}
 		}
@@ -6422,11 +6421,6 @@ void HistoryInner::extendAccessibilitySelection(
 	if (anchorIndex < 0) {
 		_accessibilitySelectionAnchor = itemAt(oldIndex);
 		if (!_accessibilitySelectionAnchor) {
-			// Re-anchoring on the unread-bar row (it has no item): anchor
-			// to the row being entered instead, so the next Shift+arrow
-			// can resolve the anchor and shrink the range. Leaving the
-			// anchor null here would make every following step re-anchor
-			// at its own old index and always read as growing.
 			_accessibilitySelectionAnchor = itemAt(newIndex);
 		}
 		anchorIndex = oldIndex;
@@ -6446,13 +6440,35 @@ void HistoryInner::extendAccessibilitySelection(
 }
 
 void HistoryInner::playPauseFocusedMedia() {
-	const auto elements = accessibleElements();
-	const auto item = HistoryView::AccessibilityItemAtIndex(
-		_accessibilityFocusedIndex,
-		elements,
-		accessibilityUnreadBarIndex());
-	if (!item) {
+	const auto r = accessibleRowAt(_accessibilityFocusedIndex);
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
+	if (!r || (r->kind != Kind::Message && r->kind != Kind::GroupPart)) {
 		return;
+	}
+	const auto item = r->item;
+	if (r->kind == Kind::GroupPart) {
+		if (const auto media = item->media()) {
+			if (const auto document = media->document()) {
+				if (document->isVoiceMessage()
+					|| document->isSong()
+					|| document->isAudioFile()
+					|| document->isVideoMessage()) {
+					elementOpenDocument(document, item->fullId(), false);
+					return;
+				}
+			}
+		}
+		if (const auto viewMedia = r->view->media()) {
+			if (const auto link = viewMedia->accessibleGroupPartLink(
+					r->groupPartIndex)) {
+				auto context = prepareClickHandlerContext(item->fullId());
+				ActivateClickHandler(
+					window(),
+					link,
+					{ Qt::LeftButton, QVariant::fromValue(std::move(context)) });
+				return;
+			}
+		}
 	}
 	if (const auto media = item->media()) {
 		if (const auto document = media->document()) {
@@ -6812,11 +6828,37 @@ auto HistoryInner::accessibleElements() const
 	return result;
 }
 
+auto HistoryInner::accessibleRows() const
+-> const std::vector<HistoryView::AccessibleHistoryRow> & {
+	if (_accessibleRows) {
+		return *_accessibleRows;
+	}
+	auto *barElement = _history->unreadBar();
+	if (!barElement && _migrated) {
+		barElement = _migrated->unreadBar();
+	}
+	_accessibleRows = HistoryView::BuildAccessibleHistoryRows(
+		accessibleElements(),
+		barElement,
+		Core::App().settings().groupedMediaIndividual());
+	return *_accessibleRows;
+}
+
+auto HistoryInner::accessibleRowAt(int index) const
+-> const HistoryView::AccessibleHistoryRow * {
+	const auto &rows = accessibleRows();
+	return (index >= 0 && index < int(rows.size()))
+		? &rows[index]
+		: nullptr;
+}
+
 void HistoryInner::invalidateAccessibleElements() {
 	_accessibleElements = std::nullopt;
+	_accessibleRows = std::nullopt;
 	_accessibilityUnreadBar = nullptr;
 	_activeColumnsView = nullptr;
 	_activeInteractiveView = nullptr;
+	_activeInteractiveItem = nullptr;
 }
 
 int HistoryInner::accessibilityUnreadBarIndex() const {
@@ -6827,12 +6869,13 @@ int HistoryInner::accessibilityUnreadBarIndex() const {
 	if (!barElement) {
 		return -1;
 	}
-	const auto &elements = accessibleElements();
+	const auto &rows = accessibleRows();
 	if (_accessibilityUnreadBar != barElement) {
 		_accessibilityUnreadBar = barElement;
 		_accessibilityUnreadBarIndex = -1;
-		for (auto i = 0, count = int(elements.size()); i < count; ++i) {
-			if (elements[i] == barElement) {
+		using Kind = HistoryView::AccessibleHistoryRow::Kind;
+		for (auto i = 0, count = int(rows.size()); i < count; ++i) {
+			if (rows[i].kind == Kind::UnreadBar) {
 				_accessibilityUnreadBarIndex = i;
 				break;
 			}
@@ -6842,13 +6885,16 @@ int HistoryInner::accessibilityUnreadBarIndex() const {
 }
 
 int HistoryInner::accessibilityChildCount() const {
-	const auto barIndex = accessibilityUnreadBarIndex();
-	return int(accessibleElements().size()) + (barIndex >= 0 ? 1 : 0);
+	return int(accessibleRows().size());
 }
 
 QString HistoryInner::accessibilityChildName(int index) const {
-	const auto barIndex = accessibilityUnreadBarIndex();
-	if (barIndex >= 0 && index == barIndex) {
+	const auto r = accessibleRowAt(index);
+	if (!r) {
+		return {};
+	}
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
+	if (r->kind == Kind::UnreadBar) {
 		auto *barElement = _history->unreadBar();
 		if (!barElement && _migrated) {
 			barElement = _migrated->unreadBar();
@@ -6856,25 +6902,37 @@ QString HistoryInner::accessibilityChildName(int index) const {
 		return barElement
 			? HistoryView::UnreadBarAccessibilityName(barElement)
 			: tr::lng_unread_bar_some(tr::now);
+	} else if (r->kind == Kind::DateHeader) {
+		return HistoryView::DateHeaderAccessibilityName(r->view);
 	}
-	const auto &elements = accessibleElements();
-	const auto elementIndex = (barIndex >= 0 && index > barIndex)
-		? (index - 1)
-		: index;
-	if (elementIndex < 0 || elementIndex >= int(elements.size())) {
-		return {};
+	HistoryView::MessageAccessibilityOptions opts;
+	opts.selected = _selected.contains(r->item);
+	opts.includeDate = r->view->Has<HistoryView::DateBadge>()
+		|| (index == _accessibilityFocusedIndex && _accessibilityDateChangedOnFocus);
+	if (r->kind == Kind::Message
+		&& !Core::App().settings().groupedMediaIndividual()) {
+		if (const auto viewMedia = r->view->media()) {
+			const auto count = viewMedia->accessibleGroupPartsCount();
+			if (count > 1) {
+				opts.groupedSummary = true;
+				opts.groupedCount = count;
+				const auto doc = r->item->media()
+					? r->item->media()->document()
+					: nullptr;
+				opts.groupedPlaylist = doc
+					&& !doc->isVideoFile()
+					&& !doc->isAnimation();
+			}
+		}
 	}
 	return HistoryView::MessageAccessibilityName(
-		elements[elementIndex],
-		_history);
+		r->view,
+		r->item,
+		_history,
+		opts);
 }
 
 Ui::AccessibilityState HistoryInner::accessibilityState() const {
-	// The list allows selecting multiple messages (Ctrl+Space, plain
-	// Space while the selection is not empty, Shift+arrows for ranges)
-	// and the selection may be emptied again, so the UIA selection
-	// pattern must report CanSelectMultiple and must not claim
-	// IsSelectionRequired once something got selected.
 	return {
 		.extSelectable = true,
 		.multiSelectable = true,
@@ -6884,19 +6942,12 @@ Ui::AccessibilityState HistoryInner::accessibilityState() const {
 QAccessible::State HistoryInner::accessibilityChildState(int index) const {
 	QAccessible::State state;
 	state.focusable = true;
-	const auto barIndex = accessibilityUnreadBarIndex();
-	if (barIndex < 0 || index != barIndex) {
+	const auto r = accessibleRowAt(index);
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
+	if (r && (r->kind == Kind::Message || r->kind == Kind::GroupPart)) {
 		state.selectable = true;
-		const auto &elements = accessibleElements();
-		const auto elementIndex = (barIndex >= 0 && index > barIndex)
-			? (index - 1)
-			: index;
-		if (elementIndex >= 0
-			&& elementIndex < int(elements.size())) {
-			const auto item = elements[elementIndex]->data();
-			if (_selected.contains(item)) {
-				state.selected = true;
-			}
+		if (_selected.contains(r->item)) {
+			state.selected = true;
 		}
 	}
 	if (index == _accessibilityFocusedIndex && _accessibilitySubItemIndex < 0) {
@@ -6911,57 +6962,63 @@ QAccessible::Role HistoryInner::accessibilityChildRole() const {
 }
 
 QAccessible::Role HistoryInner::accessibilityChildRoleAt(int index) const {
-	// The unread bar divides the read messages from the unread ones, it
-	// is not a message itself - a separator to a screen reader, which also
-	// keeps it out of the selection and the item count.
-	const auto barIndex = accessibilityUnreadBarIndex();
-	return (barIndex >= 0 && index == barIndex)
-		? QAccessible::Role::Separator
-		: accessibilityChildRole();
+	const auto r = accessibleRowAt(index);
+	if (!r) {
+		return accessibilityChildRole();
+	}
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
+	if (r->kind == Kind::UnreadBar) {
+		return QAccessible::Role::Separator;
+	} else if (r->kind == Kind::DateHeader) {
+		return QAccessible::Role::Heading;
+	}
+	return accessibilityChildRole();
 }
 
 QRect HistoryInner::accessibilityChildRect(int index) const {
-	const auto barIndex = accessibilityUnreadBarIndex();
-	if (barIndex >= 0 && index == barIndex) {
-		auto *barElement = _history->unreadBar();
-		if (!barElement && _migrated) {
-			barElement = _migrated->unreadBar();
-		}
-		if (barElement) {
-			const auto top = itemTop(barElement);
-			if (top >= 0) {
-				return QRect(
-					0,
-					top,
-					width(),
-					HistoryView::UnreadBar::height());
-			}
-		}
+	const auto r = accessibleRowAt(index);
+	if (!r) {
 		return QRect();
 	}
-
-	const auto &elements = accessibleElements();
-	const auto elementIndex = (barIndex >= 0 && index > barIndex)
-		? (index - 1)
-		: index;
-	if (elementIndex < 0 || elementIndex >= int(elements.size())) {
-		return QRect();
-	}
-	const auto view = elements[elementIndex];
-	const auto top = itemTop(view);
+	const auto top = itemTop(r->view);
 	if (top < 0) {
 		return QRect();
 	}
-	// When the unread bar is anchored to a message, that message is
-	// exposed at index barIndex + 1 in index-space (the bar itself
-	// is at barIndex). In element-space the same message sits at
-	// elementIndex == barIndex, so we clip the message rect below
-	// the overlay drawn at the top of the element.
-	if (barIndex >= 0 && elementIndex == barIndex) {
-		const auto barHeight = HistoryView::UnreadBar::height();
-		return QRect(0, top + barHeight, width(), view->height() - barHeight);
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
+	auto *barElement = _history->unreadBar();
+	if (!barElement && _migrated) {
+		barElement = _migrated->unreadBar();
 	}
-	return QRect(0, top, width(), view->height());
+	if (r->kind == Kind::UnreadBar) {
+		return QRect(
+			0,
+			top,
+			width(),
+			HistoryView::UnreadBar::height());
+	} else if (r->kind == Kind::DateHeader) {
+		const auto barShift = (barElement == r->view.get())
+			? HistoryView::UnreadBar::height()
+			: 0;
+		return QRect(
+			0,
+			top + barShift,
+			width(),
+			std::max(r->view->displayedDateHeight(), 1));
+	} else if (r->kind == Kind::GroupPart) {
+		if (const auto media = r->view->media()) {
+			const auto partRect = media->groupItemRect(r->groupPartIndex);
+			if (!partRect.isEmpty()) {
+				return partRect.translated(
+					r->view->innerGeometry().x(),
+					top + r->view->innerGeometry().y());
+			}
+		}
+	}
+	if (barElement == r->view.get()) {
+		const auto barHeight = HistoryView::UnreadBar::height();
+		return QRect(0, top + barHeight, width(), r->view->height() - barHeight);
+	}
+	return QRect(0, top, width(), r->view->height());
 }
 
 int HistoryInner::accessibilityChildColumnCount(int row) const {
@@ -7025,18 +7082,21 @@ QRect HistoryInner::accessibilityChildSubItemRect(
 	if (sub < 0 || sub >= int(interactive.size())) {
 		return QRect();
 	}
+	const auto r = accessibleRowAt(row);
+	const auto viewRect = (r && r->kind == HistoryView::AccessibleHistoryRow::Kind::GroupPart)
+		? [&] {
+			const auto top = itemTop(r->view);
+			return (top >= 0) ? QRect(0, top, width(), r->view->height()) : QRect();
+		}()
+		: accessibilityChildRect(row);
 	return HistoryView::InteractiveSubItemWidgetRect(
 		interactive[sub],
-		accessibilityChildRect(row));
+		viewRect);
 }
 
 QString HistoryInner::accessibilityChildSubItemName(
 		int row,
 		int column) const {
-	const auto barIndex = accessibilityUnreadBarIndex();
-	if (barIndex >= 0 && row == barIndex) {
-		return {};
-	}
 	const auto &active = computeActiveColumns(row);
 	const auto cols = int(active.size());
 	if (column >= 0 && column < cols) {
@@ -7053,10 +7113,6 @@ QString HistoryInner::accessibilityChildSubItemName(
 QString HistoryInner::accessibilityChildSubItemValue(
 		int row,
 		int column) const {
-	const auto barIndex = accessibilityUnreadBarIndex();
-	if (barIndex >= 0 && row == barIndex) {
-		return {};
-	}
 	const auto &active = computeActiveColumns(row);
 	const auto cols = int(active.size());
 	if (column < 0) {
@@ -7077,17 +7133,20 @@ QString HistoryInner::accessibilityChildSubItemValue(
 }
 
 bool HistoryInner::accessibilityChildHasValue(int index) const {
-	const auto view = accessibleElementAtRow(index);
-	return view
-		&& (HistoryView::TransferProgressPercent(view->data()) >= 0);
+	const auto r = accessibleRowAt(index);
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
+	return r
+		&& (r->kind == Kind::Message || r->kind == Kind::GroupPart)
+		&& (HistoryView::TransferProgressPercent(r->item) >= 0);
 }
 
 double HistoryInner::accessibilityChildCurrentValue(int index) const {
-	const auto view = accessibleElementAtRow(index);
-	if (!view) {
+	const auto r = accessibleRowAt(index);
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
+	if (!r || (r->kind != Kind::Message && r->kind != Kind::GroupPart)) {
 		return 0.;
 	}
-	return std::max(0, HistoryView::TransferProgressPercent(view->data()));
+	return std::max(0, HistoryView::TransferProgressPercent(r->item));
 }
 
 bool HistoryInner::accessibilityChildSubItemHasValue(
@@ -7099,9 +7158,11 @@ bool HistoryInner::accessibilityChildSubItemHasValue(
 		|| active[column] != HistoryView::MessageSubItem::Download) {
 		return false;
 	}
-	const auto view = accessibleElementAtRow(row);
-	return view
-		&& (HistoryView::TransferProgressPercent(view->data()) >= 0);
+	const auto r = accessibleRowAt(row);
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
+	return r
+		&& (r->kind == Kind::Message || r->kind == Kind::GroupPart)
+		&& (HistoryView::TransferProgressPercent(r->item) >= 0);
 }
 
 double HistoryInner::accessibilityChildSubItemCurrentValue(
@@ -7110,8 +7171,8 @@ double HistoryInner::accessibilityChildSubItemCurrentValue(
 	if (!accessibilityChildSubItemHasValue(row, column)) {
 		return 0.;
 	}
-	const auto view = accessibleElementAtRow(row);
-	return std::max(0, HistoryView::TransferProgressPercent(view->data()));
+	const auto r = accessibleRowAt(row);
+	return r ? std::max(0, HistoryView::TransferProgressPercent(r->item)) : 0.;
 }
 
 bool HistoryInner::accessibilityChildSubItemSupportsActions(
@@ -7150,35 +7211,34 @@ void HistoryInner::accessibilityChildSubItemActivate(
 }
 
 HistoryView::Element *HistoryInner::accessibleElementAtRow(int row) const {
-	const auto barIndex = accessibilityUnreadBarIndex();
-	if (barIndex >= 0 && row == barIndex) {
-		return nullptr;
-	}
-	const auto &elements = accessibleElements();
-	const auto elementIndex = (barIndex >= 0 && row > barIndex)
-		? (row - 1)
-		: row;
-	if (elementIndex < 0 || elementIndex >= int(elements.size())) {
-		return nullptr;
-	}
-	return elements[elementIndex];
+	const auto r = accessibleRowAt(row);
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
+	return (r && (r->kind == Kind::Message || r->kind == Kind::GroupPart))
+		? r->view.get()
+		: nullptr;
 }
 
 auto HistoryInner::computeInteractiveSubItems(int row) const
 -> const std::vector<HistoryView::InteractiveSubItem> & {
-	const auto view = accessibleElementAtRow(row);
-	if (!view) {
+	const auto r = accessibleRowAt(row);
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
+	if (!r || (r->kind != Kind::Message && r->kind != Kind::GroupPart)) {
 		_activeInteractiveSubItems.clear();
 		_activeInteractiveView = nullptr;
+		_activeInteractiveItem = nullptr;
 		return _activeInteractiveSubItems;
 	}
-	if (_activeInteractiveView == view) {
+	if (_activeInteractiveView == r->view.get()
+		&& _activeInteractiveItem == r->item.get()) {
 		return _activeInteractiveSubItems;
 	}
-	_activeInteractiveView = view;
+	_activeInteractiveView = r->view.get();
+	_activeInteractiveItem = r->item.get();
 	_activeInteractiveSubItems = HistoryView::CollectInteractiveSubItems(
-		view,
-		_history);
+		r->view,
+		r->item,
+		_history,
+		r->groupPartIndex);
 	return _activeInteractiveSubItems;
 }
 
@@ -7240,16 +7300,22 @@ void HistoryInner::activateInteractiveSubItem(int row, int subIndex) {
 		window(),
 		subItem.link,
 		{ Qt::LeftButton, QVariant::fromValue(std::move(context)) });
+	if (subItem.kind == HistoryView::InteractiveSubItem::Kind::Transcribe) {
+		_activeInteractiveView = nullptr;
+		_activeInteractiveItem = nullptr;
+		accessibilityChildNameChanged(row);
+		const auto cols = int(computeActiveColumns(row).size());
+		accessibilityChildSubItemFocused(row, cols + subIndex);
+	}
 	if (jumpTargetId) {
 		InvokeQueued(this, [=] {
-			const auto &elements = accessibleElements();
-			const auto barIndex = accessibilityUnreadBarIndex();
-			for (auto i = 0, n = int(elements.size()); i != n; ++i) {
-				if (elements[i]->data()->fullId() == jumpTargetId) {
-					const auto targetRow = (barIndex >= 0 && i >= barIndex)
-						? (i + 1)
-						: i;
-					applyAccessibilityFocus(targetRow, true);
+			const auto &rows = accessibleRows();
+			using Kind = HistoryView::AccessibleHistoryRow::Kind;
+			for (auto i = 0, n = int(rows.size()); i != n; ++i) {
+				if ((rows[i].kind == Kind::Message
+						|| rows[i].kind == Kind::GroupPart)
+					&& rows[i].item->fullId() == jumpTargetId) {
+					applyAccessibilityFocus(i, true);
 					return;
 				}
 			}
@@ -7259,22 +7325,14 @@ void HistoryInner::activateInteractiveSubItem(int row, int subIndex) {
 
 auto HistoryInner::computeActiveColumns(int row) const
 -> const std::vector<HistoryView::MessageSubItem> & {
-	const auto barIndex = accessibilityUnreadBarIndex();
-	if (barIndex >= 0 && row == barIndex) {
+	const auto r = accessibleRowAt(row);
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
+	if (!r || (r->kind != Kind::Message && r->kind != Kind::GroupPart)) {
 		_activeColumns.clear();
 		_activeColumnsView = nullptr;
 		return _activeColumns;
 	}
-	const auto &elements = accessibleElements();
-	const auto elementIndex = (barIndex >= 0 && row > barIndex)
-		? (row - 1)
-		: row;
-	if (elementIndex < 0 || elementIndex >= int(elements.size())) {
-		_activeColumns.clear();
-		_activeColumnsView = nullptr;
-		return _activeColumns;
-	}
-	const auto view = elements[elementIndex];
+	const auto view = r->view;
 	if (_activeColumnsView == view) {
 		return _activeColumns;
 	}
@@ -7310,16 +7368,14 @@ void HistoryInner::announceAccessibilityFocusedChild() {
 		return;
 	}
 	_announceFirstMessages = false;
+	const auto &rows = accessibleRows();
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
 	if (_accessibilityFocusedItem) {
-		const auto elements = accessibleElements();
-		const auto barIndex = accessibilityUnreadBarIndex();
 		auto found = -1;
-		for (auto i = 0, n = int(elements.size()); i < n; ++i) {
-			if (elements[i]->data().get()
-				== _accessibilityFocusedItem) {
-				found = (barIndex >= 0 && i >= barIndex)
-					? (i + 1)
-					: i;
+		for (auto i = 0, n = int(rows.size()); i < n; ++i) {
+			if ((rows[i].kind == Kind::Message || rows[i].kind == Kind::GroupPart)
+				&& rows[i].item.get() == _accessibilityFocusedItem) {
+				found = i;
 				break;
 			}
 		}
@@ -7328,22 +7384,14 @@ void HistoryInner::announceAccessibilityFocusedChild() {
 			announceAccessibilityFocus(found);
 			return;
 		}
-		// The cached focused item is no longer in the list (it
-		// was removed or fell out of the loaded slice since we
-		// last had focus). Invalidate the index together with the
-		// item: announcing whatever row occupies the old index
-		// would leave later actions bound to a row the user never
-		// heard about once the list shifts again. The auto-select
-		// branch below establishes a fresh focus instead.
 		_accessibilityFocusedItem = nullptr;
 		_accessibilityFocusedIndex = -1;
 	} else if (_accessibilityFocusedIndex >= 0) {
-		// A nonnegative index with no cached item means the unread
-		// bar was focused. Follow the bar to wherever it sits now,
-		// or fall through to pick a fresh focus target when it is
-		// gone: the row that occupies the old index was never
-		// announced to the user.
-		_accessibilityFocusedIndex = accessibilityUnreadBarIndex();
+		const auto r = accessibleRowAt(_accessibilityFocusedIndex);
+		if (!r
+			|| (r->kind != Kind::UnreadBar && r->kind != Kind::DateHeader)) {
+			_accessibilityFocusedIndex = accessibilityUnreadBarIndex();
+		}
 	}
 	if (_accessibilityFocusedIndex >= 0
 		&& _accessibilityFocusedIndex < count) {
@@ -7354,11 +7402,10 @@ void HistoryInner::announceAccessibilityFocusedChild() {
 	const auto index = (barIndex >= 0 && barIndex + 1 < count)
 		? (barIndex + 1)
 		: (count - 1);
-	const auto elements = accessibleElements();
-	const auto item = HistoryView::AccessibilityItemAtIndex(
-		index,
-		elements,
-		barIndex);
+	const auto r = accessibleRowAt(index);
+	const auto item = (r && (r->kind == Kind::Message || r->kind == Kind::GroupPart))
+		? r->item.get()
+		: nullptr;
 	setAccessibilityFocusedItem(index, item);
 }
 
@@ -7381,54 +7428,41 @@ bool HistoryInner::accessibilityChildSupportsActions(int index) const {
 }
 
 quintptr HistoryInner::accessibilityChildIdentity(int index) const {
-	// Child indices shift whenever messages are inserted or removed and
-	// the unread bar appears or goes away, so a queued action must not
-	// be dispatched by index. A raw HistoryItem pointer is not a safe
-	// token either: items are destroyed all the time and a new message
-	// can be allocated at the same address, silently rebinding a stale
-	// provider to an unrelated row (ABA). So the first request issues
-	// the item a token from a monotonic counter; itemRemoved() erases
-	// the pointer->token entry, and an item reusing the address gets a
-	// fresh token, so stale identities resolve to nothing. The unread
-	// bar row deliberately has no identity (and no action interface).
-	const auto barIndex = accessibilityUnreadBarIndex();
-	if (barIndex >= 0 && index == barIndex) {
+	const auto r = accessibleRowAt(index);
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
+	if (!r || r->kind == Kind::UnreadBar) {
 		return 0;
 	}
-	const auto &elements = accessibleElements();
-	const auto elementIndex = (barIndex >= 0 && index > barIndex)
-		? (index - 1)
-		: index;
-	if (elementIndex < 0 || elementIndex >= int(elements.size())) {
-		return 0;
-	}
-	const auto item = elements[elementIndex]->data();
-	const auto i = _accessibilityIdentities.find(item);
-	if (i != _accessibilityIdentities.end()) {
+	auto &map = (r->kind == Kind::DateHeader)
+		? _accessibilityDateIdentities
+		: _accessibilityIdentities;
+	const auto i = map.find(r->item);
+	if (i != map.end()) {
 		return i->second;
 	}
 	const auto token = ++_accessibilityIdentityCounter;
-	_accessibilityIdentities.emplace(item, token);
+	map.emplace(r->item, token);
 	return token;
 }
 
 int HistoryInner::accessibilityChildIndexByIdentity(
 		quintptr identity) const {
-	// One pass over the elements looking each item up in the issued
-	// tokens map: only an item that was already handed out a token can
-	// match, so rows never seen by the accessibility layer just do not
-	// compare equal.
 	if (!identity) {
 		return -1;
 	}
-	const auto &elements = accessibleElements();
-	const auto barIndex = accessibilityUnreadBarIndex();
-	for (auto i = 0, n = int(elements.size()); i != n; ++i) {
-		const auto j = _accessibilityIdentities.find(
-			elements[i]->data());
-		if (j != _accessibilityIdentities.end()
-			&& j->second == identity) {
-			return (barIndex >= 0 && i >= barIndex) ? (i + 1) : i;
+	const auto &rows = accessibleRows();
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
+	for (auto i = 0, n = int(rows.size()); i != n; ++i) {
+		const auto &r = rows[i];
+		if (r.kind == Kind::UnreadBar) {
+			continue;
+		}
+		const auto &map = (r.kind == Kind::DateHeader)
+			? _accessibilityDateIdentities
+			: _accessibilityIdentities;
+		const auto j = map.find(r.item);
+		if (j != map.end() && j->second == identity) {
+			return i;
 		}
 	}
 	return -1;
@@ -7437,12 +7471,18 @@ int HistoryInner::accessibilityChildIndexByIdentity(
 void HistoryInner::applyAccessibilityFocus(
 		int index,
 		bool announceAlways) {
-	const auto elements = accessibleElements();
-	const auto barIndex = accessibilityUnreadBarIndex();
-	const auto item = HistoryView::AccessibilityItemAtIndex(
-		index,
-		elements,
-		barIndex);
+	const auto r = accessibleRowAt(index);
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
+	const auto item = (r && (r->kind == Kind::Message || r->kind == Kind::GroupPart))
+		? r->item.get()
+		: nullptr;
+	const auto nextDate = item ? item->dateTime().date() : QDate();
+	_accessibilityDateChangedOnFocus = nextDate.isValid()
+		&& _accessibilityLastItemDate.isValid()
+		&& (nextDate != _accessibilityLastItemDate);
+	if (nextDate.isValid()) {
+		_accessibilityLastItemDate = nextDate;
+	}
 	const auto changed = (_accessibilityFocusedIndex != index)
 		|| (_accessibilityFocusedItem != item);
 	_accessibilitySelectionAnchor = nullptr;

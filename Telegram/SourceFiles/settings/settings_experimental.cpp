@@ -205,6 +205,11 @@ void SetupCopyDeepLink(
 		const auto button = container->add(
 			object_ptr<Button>(container, rpl::single(name), st));
 		button->setAllowTextLines();
+		button->setAccessibleName(name);
+		if (!relevant) {
+			button->setAccessibleDescription(
+				tr::lng_settings_experimental_irrelevant(tr::now));
+		}
 		return button;
 	}
 	const auto &titlePadding = st::settingsExperimentalTitlePadding;
@@ -213,6 +218,12 @@ void SetupCopyDeepLink(
 		container.get(),
 		rpl::single(QString()),
 		st);
+	button->setAccessibleName(name);
+	button->setAccessibleDescription(relevant
+		? description
+		: u"%1 (%2)"_q.arg(
+			description,
+			tr::lng_settings_experimental_irrelevant(tr::now)));
 	const auto title = container->add(
 		object_ptr<Ui::FlatLabel>(
 			container,
@@ -369,6 +380,17 @@ OptionRow AddFavoriteLinkButton(
 		rpl::single(name),
 		std::move(label),
 		st::settingsButtonNoIcon);
+	rpl::single(
+		rpl::empty
+	) | rpl::then(
+		option->changes()
+	) | rpl::on_next([=] {
+		const auto current = option->value();
+		button->setAccessibleName(current.isEmpty()
+			? name
+			: u"%1: %2"_q.arg(name, current));
+		button->setAccessibleDescription(description);
+	}, button->lifetime());
 	button->setClickedCallback([=] {
 		window->show(Box(Window::EditFolderFavoriteLinkBox));
 	});
@@ -715,6 +737,9 @@ base::weak_qptr<Ui::RpWidget> Experimental::createPinnedToTop(
 	_searchController = std::move(search.controller);
 	const auto row = search.row;
 	_searchField = search.field;
+	if (_searchField) {
+		_searchField->customUpDown(true);
+	}
 
 	_searchController->queryValue(
 	) | rpl::on_next([=](QString text) {

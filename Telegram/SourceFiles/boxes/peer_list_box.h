@@ -200,6 +200,12 @@ public:
 	const Ui::Text::String &name() const {
 		return _name;
 	}
+	const Ui::Text::String &status() const {
+		return _status;
+	}
+	[[nodiscard]] virtual QString rightActionAccessibleName() const {
+		return QString();
+	}
 
 	virtual bool useForumLikeUserpic() const;
 	[[nodiscard]] virtual bool paintCommunityUserpicEffect() const;
@@ -800,6 +806,33 @@ public:
 		bool highlightRow,
 		Fn<void(not_null<Ui::PopupMenu*>)> destroyed);
 
+	QAccessible::Role accessibilityRole() override;
+	int accessibilityChildCount() const override;
+	QAccessible::Role accessibilityChildRole() const override;
+	QString accessibilityChildName(int index) const override;
+	QRect accessibilityChildRect(int index) const override;
+	QAccessible::State accessibilityChildState(int index) const override;
+	bool accessibilityChildSupportsActions(int index) const override;
+	quintptr accessibilityChildIdentity(int index) const override;
+	int accessibilityChildIndexByIdentity(quintptr identity) const override;
+	void accessibilityChildSetFocus(quintptr identity) override;
+	void accessibilityChildActivate(quintptr identity) override;
+	void accessibilityChildShowMenu(quintptr identity) override;
+	int accessibilityChildColumnCount(int row) const override;
+	QAccessible::Role accessibilityChildSubItemRole() const override;
+	QAccessible::State accessibilityChildSubItemState(
+		int row,
+		int column) const override;
+	QRect accessibilityChildSubItemRect(
+		int row,
+		int column) const override;
+	QString accessibilityChildSubItemName(int row, int column) const override;
+	bool accessibilityChildSubItemSupportsActions(
+		int row,
+		int column) const override;
+	void accessibilityChildSubItemSetFocus(int row, int column) override;
+	void accessibilityChildSubItemActivate(int row, int column) override;
+
 	[[nodiscard]] auto scrollToRequests() const {
 		return _scrollToRequests.events();
 	}
@@ -823,6 +856,9 @@ protected:
 	void mousePressEvent(QMouseEvent *e) override;
 	void mouseReleaseEvent(QMouseEvent *e) override;
 	void contextMenuEvent(QContextMenuEvent *e) override;
+	void focusInEvent(QFocusEvent *e) override;
+	void focusOutEvent(QFocusEvent *e) override;
+	void keyPressEvent(QKeyEvent *e) override;
 
 private:
 	void refreshIndices();

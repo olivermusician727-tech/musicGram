@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_chat.h"
 #include "settings/sections/settings_main.h"
 #include "settings/settings_codes.h"
+#include "settings/settings_key_navigation.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/wrap/fade_wrap.h"
@@ -218,6 +219,7 @@ private:
 	object_ptr<TopBar> _topBar = { nullptr };
 
 	object_ptr<Ui::FadeShadow> _topShadow;
+	std::unique_ptr<KeyNavigation> _keyNavigation;
 
 };
 
@@ -380,6 +382,15 @@ void IntroWidget::resizeEvent(QResizeEvent *e) {
 }
 
 void IntroWidget::keyPressEvent(QKeyEvent *e) {
+	if (_innerWrap && _innerWrap->entity()) {
+		if (!_keyNavigation) {
+			_keyNavigation = std::make_unique<KeyNavigation>(
+				_innerWrap->entity());
+		}
+		if (_keyNavigation->handle(e)) {
+			return;
+		}
+	}
 	crl::on_main(this, [text = e->text()]{
 		CodesFeedString(nullptr, text);
 	});

@@ -755,6 +755,9 @@ base::weak_qptr<Ui::RpWidget> Shortcuts::createPinnedToTop(
 	_searchController = std::move(search.controller);
 	const auto row = search.row;
 	_searchField = search.field;
+	if (_searchField) {
+		_searchField->customUpDown(true);
+	}
 
 	_searchController->queryChanges(
 	) | rpl::on_next([=](const QString &query) {

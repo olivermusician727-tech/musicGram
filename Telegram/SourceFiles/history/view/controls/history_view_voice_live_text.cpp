@@ -41,7 +41,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/fade_wrap.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
+#include "ui/screen_reader_mode.h"
 #include "ui/ui_utility.h"
+#include "window/window_accessible_announcer.h"
 #include "apiwrap.h"
 
 #include "styles/style_chat_helpers.h"
@@ -320,6 +322,8 @@ VoiceLiveText::VoiceLiveText(
 	_shimmer->paintOn([=](QPainter &p) {
 		paintShimmer(p);
 	});
+	_styles->entity()->setAccessibleName(
+		tr::lng_ai_compose_style_tooltip(tr::now));
 	rpl::combine(
 		tr::lng_send_button(),
 		tr::lng_dictation_enhance(),
@@ -328,6 +332,8 @@ VoiceLiveText::VoiceLiveText(
 		_sendText = std::move(send);
 		_enhanceText = std::move(enhance);
 		_enhancingText = std::move(enhancing);
+		_enhance->entity()->setAccessibleName(
+			_styling ? _enhancingText : _enhanceText);
 		layout();
 	}, lifetime());
 	_recognizer->updates() | rpl::on_next([=] {
@@ -383,6 +389,7 @@ void VoiceLiveText::pause() {
 		}, 1., 0., kPillDuration);
 	}
 	refresh();
+	announceShown(true);
 }
 
 void VoiceLiveText::resume(float64 shift) {
@@ -426,6 +433,7 @@ void VoiceLiveText::resume(float64 shift) {
 		}, 0., 1., kPillDuration);
 	}
 	refresh();
+	announceShown(true);
 }
 
 void VoiceLiveText::setTrim(Trim trim, bool dragging) {
@@ -581,6 +589,7 @@ void VoiceLiveText::refresh() {
 void VoiceLiveText::refresh(Composed value) {
 	using State = Speech::Recognizer::State;
 	const auto state = _recognizer->state();
+	const auto textChanged = (_shown != value.text);
 	_shown = std::move(value.text);
 	_marked = std::move(value.marked);
 	const auto content = _fixed
@@ -590,9 +599,13 @@ void VoiceLiveText::refresh(Composed value) {
 	if (!_recognizer->downloaded()
 		|| (!content && (state == State::Unavailable || _paused))) {
 		_menu = nullptr;
+		setFocusPolicy(Qt::NoFocus);
 		hide();
 		return;
 	}
+	setFocusPolicy((_paused && !_field && !_styling && !_shown.isEmpty() && content)
+		? Qt::TabFocus
+		: Qt::NoFocus);
 	if (content) {
 		_text.setMarkedText(st::historyTextStyle, _marked, kTextOptions);
 	} else {
@@ -614,10 +627,16 @@ void VoiceLiveText::refresh(Composed value) {
 		: (Core::App().speechCatalog().variants(base).size() > 1)
 		? Speech::VariantName(_recognizer->variant())
 		: Speech::LanguageName(base);
+	_language->entity()->setAccessibleName(
+		tr::lng_languages(tr::now) + u": "_q + _languageName);
 	_reset->setVisible(_paused && _original && !_styling);
 	layout();
 	updateRow();
 	show();
+	if (textChanged && Ui::ScreenReaderModeActive()) {
+		accessibilityNameChanged();
+		announceShown(false);
+	}
 }
 
 void VoiceLiveText::animateText() {
@@ -988,8 +1007,9 @@ void VoiceLiveText::setRowText(int available) {
 	if (_paused) {
 		// The button elides the full caption itself, keeping it as its name.
 		const auto enhance = _enhance->entity();
-		enhance->setText(
-			rpl::single(_styling ? _enhancingText : _enhanceText));
+		const auto enhanceLabel = _styling ? _enhancingText : _enhanceText;
+		enhance->setAccessibleName(enhanceLabel);
+		enhance->setText(rpl::single(enhanceLabel));
 		enhance->setFullWidth(0);
 		const auto reset = _reset->isHidden()
 			? 0
@@ -1119,6 +1139,9 @@ void VoiceLiveText::startEditing(QPoint point) {
 		nullptr,
 		_shown);
 	const auto field = _field.get();
+	const auto fieldLabel = tr::lng_sr_dictated_message(tr::now);
+	field->setAccessibleName(fieldLabel);
+	field->rawTextEdit()->setAccessibleName(fieldLabel);
 	field->setMinHeight(line);
 	field->setMaxHeight(kMaxLines * line);
 	field->setSubmitSettings(Core::App().settings().sendSubmitWay());
@@ -1195,6 +1218,7 @@ void VoiceLiveText::showStylesBox() {
 		}),
 	}));
 	refresh();
+	announceShown(true);
 }
 
 void VoiceLiveText::applyStyle(const Data::AiComposeTone *tone) {
@@ -1246,6 +1270,7 @@ void VoiceLiveText::applyStyle(const Data::AiComposeTone *tone) {
 		crl::guard(this, done),
 		crl::guard(this, fail));
 	refresh();
+	announceShown(true);
 }
 
 void VoiceLiveText::styled(
@@ -1265,6 +1290,7 @@ void VoiceLiveText::styleFailed(const QString &error) {
 	cancelStyle();
 	ShowComposeAiError(_show, error);
 	refresh();
+	announceShown(true);
 }
 
 void VoiceLiveText::cancelStyle() {
@@ -1390,6 +1416,57 @@ void VoiceLiveText::mousePressEvent(QMouseEvent *e) {
 	} else {
 		RpWidget::mousePressEvent(e);
 	}
+}
+
+void VoiceLiveText::keyPressEvent(QKeyEvent *e) {
+	if (_paused
+		&& !_field
+		&& !_styling
+		&& !_shown.isEmpty()
+		&& (e->key() == Qt::Key_Return
+			|| e->key() == Qt::Key_Enter
+			|| e->key() == Qt::Key_Space)) {
+		startEditing(_textRect.center());
+		e->accept();
+		return;
+	}
+	RpWidget::keyPressEvent(e);
+}
+
+QAccessible::Role VoiceLiveText::accessibilityRole() {
+	return QAccessible::StaticText;
+}
+
+QString VoiceLiveText::accessibilityName() {
+	if (!_shown.isEmpty()) {
+		return tr::lng_sr_dictated_message(tr::now) + u": "_q + _shown;
+	}
+	return tr::lng_dictation_listening(tr::now);
+}
+
+void VoiceLiveText::announceShown(bool immediate) {
+	if (!Ui::ScreenReaderModeActive() || _field || _shown.isEmpty()) {
+		return;
+	}
+	const auto trimmed = _shown.trimmed();
+	if (trimmed.isEmpty() || trimmed == _lastAnnouncedText) {
+		return;
+	}
+	const auto now = crl::now();
+	if (!immediate && _lastAnnounceTime && (now - _lastAnnounceTime < 1500)) {
+		return;
+	}
+	auto spoken = trimmed;
+	if (!_lastAnnouncedText.isEmpty()
+		&& trimmed.startsWith(_lastAnnouncedText)) {
+		const auto delta = trimmed.mid(_lastAnnouncedText.size()).trimmed();
+		if (!delta.isEmpty()) {
+			spoken = delta;
+		}
+	}
+	_lastAnnouncedText = trimmed;
+	_lastAnnounceTime = now;
+	Window::AnnounceAccessibleAlert(this, spoken);
 }
 
 } // namespace HistoryView::Controls

@@ -353,20 +353,19 @@ void TabsStrip::keyPressEvent(QKeyEvent *e) {
 		if (next < 0 || next >= count) {
 			return;
 		}
+		const auto id = _buttons[next].tab.id;
 		_focused = next;
-		scrollToTab(next);
-		invalidate();
-		accessibilityChildFocused(next);
+		setActive(next);
+		_activated.fire_copy(id);
 	};
+	const auto rtl = style::RightToLeft();
 	switch (e->key()) {
 	case Qt::Key_Left:
-	case Qt::Key_Up:
-		moveTo(std::max(0, current - 1));
+		moveTo(rtl ? std::min(count - 1, current + 1) : std::max(0, current - 1));
 		e->accept();
 		return;
 	case Qt::Key_Right:
-	case Qt::Key_Down:
-		moveTo(std::min(count - 1, current + 1));
+		moveTo(rtl ? std::max(0, current - 1) : std::min(count - 1, current + 1));
 		e->accept();
 		return;
 	case Qt::Key_Home:

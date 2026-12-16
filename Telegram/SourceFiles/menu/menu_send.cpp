@@ -59,6 +59,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h"
 #include "styles/style_window.h"
 
+#include <QtGui/QContextMenuEvent>
+#include <QtGui/QKeyEvent>
 #include <QtWidgets/QApplication>
 
 namespace SendMenu {
@@ -897,9 +899,10 @@ void SetupMenuAndShortcuts(
 		Fn<Details()> details,
 		Fn<void(Action, Details)> action,
 		const style::PopupMenu *stOverride,
-		const style::ComposeIcons *iconsOverride) {
+		const style::ComposeIcons *iconsOverride,
+		QWidget *field) {
 	const auto menu = std::make_shared<base::unique_qptr<Ui::PopupMenu>>();
-	const auto showMenu = [=] {
+	const auto showMenu = [=](std::optional<QPoint> positionOverride) {
 		*menu = base::make_unique_q<Ui::PopupMenu>(
 			button,
 			stOverride ? *stOverride : st::popupMenuWithIcons);
@@ -908,19 +911,60 @@ void SetupMenuAndShortcuts(
 			maybeShow,
 			details(),
 			action,
-			iconsOverride);
+			iconsOverride,
+			positionOverride);
 		if (result != FillMenuResult::Prepared) {
 			return false;
 		}
 		(*menu)->popupPrepared();
 		return true;
 	};
+	const auto keyboardMenuPos = [=] {
+		return button->mapToGlobal(button->rect().center());
+	};
 	base::install_event_filter(button, [=](not_null<QEvent*> e) {
-		if (e->type() == QEvent::ContextMenu && showMenu()) {
-			return base::EventFilterResult::Cancel;
+		if (e->type() == QEvent::ContextMenu) {
+			const auto ce = static_cast<QContextMenuEvent*>(e.get());
+			const auto pos = (ce->reason() == QContextMenuEvent::Mouse)
+				? std::optional<QPoint>(ce->globalPos())
+				: std::optional<QPoint>(keyboardMenuPos());
+			if (showMenu(pos)) {
+				return base::EventFilterResult::Cancel;
+			}
+		} else if (e->type() == QEvent::KeyPress) {
+			const auto k = static_cast<QKeyEvent*>(e.get());
+			if ((k->key() == Qt::Key_Menu)
+				|| (k->key() == Qt::Key_F10
+					&& (k->modifiers() & Qt::ShiftModifier))) {
+				if (showMenu(keyboardMenuPos())) {
+					return base::EventFilterResult::Cancel;
+				}
+			}
 		}
 		return base::EventFilterResult::Continue;
 	});
+	if (field) {
+		base::install_event_filter(button, field, [=](not_null<QEvent*> e) {
+			const auto type = e->type();
+			if (type == QEvent::ShortcutOverride || type == QEvent::KeyPress) {
+				const auto k = static_cast<QKeyEvent*>(e.get());
+				const auto modifiers = k->modifiers()
+					& (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier);
+				if ((k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter)
+					&& (modifiers == (Qt::ControlModifier | Qt::ShiftModifier))) {
+					if (details().type != Type::Disabled) {
+						if (type == QEvent::ShortcutOverride) {
+							e->accept();
+							return base::EventFilterResult::Cancel;
+						} else if (showMenu(keyboardMenuPos())) {
+							return base::EventFilterResult::Cancel;
+						}
+					}
+				}
+			}
+			return base::EventFilterResult::Continue;
+		});
+	}
 
 	Shortcuts::Requests(
 	) | rpl::filter([=] {

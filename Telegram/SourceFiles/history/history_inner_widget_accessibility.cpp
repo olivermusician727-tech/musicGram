@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_inner_widget_accessibility.h"
 
 #include "base/unixtime.h"
+#include "core/application.h"
+#include "core/core_settings.h"
 #include "data/data_document.h"
 #include "data/data_game.h"
 #include "data/data_media_types.h"
@@ -25,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
+#include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "ui/text/format_values.h"
 
@@ -32,18 +35,166 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <cmath>
 
 namespace HistoryView {
+namespace {
+
+[[nodiscard]] bool IsAudioFilename(const QString &filename) {
+	if (filename.isEmpty()) {
+		return false;
+	}
+	const auto lower = filename.toLower();
+	static constexpr std::array kAudioExtensions = {
+		".mp3",
+		".flac",
+		".wav",
+		".ogg",
+		".m4a",
+		".aac",
+		".opus",
+		".wma",
+		".alac",
+		".aiff",
+	};
+	for (const auto *ext : kAudioExtensions) {
+		if (lower.endsWith(QLatin1String(ext))) {
+			return true;
+		}
+	}
+	return false;
+}
+
+[[nodiscard]] QString ActiveTransferStatusText(
+		not_null<const HistoryItem*> item) {
+	const auto media = item->media();
+	if (!media) {
+		return {};
+	}
+	if (const auto document = media->document()) {
+		if (document->uploading()) {
+			const auto percent = TransferProgressPercent(item);
+			return (percent >= 0)
+				? u"%1 %2%"_q.arg(
+					tr::lng_sr_chat_sending(tr::now)).arg(percent)
+				: tr::lng_sr_chat_sending(tr::now);
+		} else if (document->loading()) {
+			const auto percent = TransferProgressPercent(item);
+			return (percent >= 0)
+				? u"%1 %2%"_q.arg(
+					tr::lng_sr_message_downloading(tr::now)).arg(percent)
+				: tr::lng_sr_message_downloading(tr::now);
+		}
+	} else if (const auto photo = media->photo()) {
+		if (photo->uploading()) {
+			const auto percent = TransferProgressPercent(item);
+			return (percent >= 0)
+				? u"%1 %2%"_q.arg(
+					tr::lng_sr_chat_sending(tr::now)).arg(percent)
+				: tr::lng_sr_chat_sending(tr::now);
+		} else if (photo->loading()) {
+			const auto percent = TransferProgressPercent(item);
+			return (percent >= 0)
+				? u"%1 %2%"_q.arg(
+					tr::lng_sr_message_downloading(tr::now)).arg(percent)
+				: tr::lng_sr_message_downloading(tr::now);
+		}
+	}
+	return {};
+}
+
+[[nodiscard]] QString DocumentTypeLabel(not_null<DocumentData*> document) {
+	if (document->isVoiceMessage()) {
+		return tr::lng_in_dlg_audio(tr::now);
+	} else if (document->isVideoMessage()) {
+		return tr::lng_in_dlg_video_message(tr::now);
+	} else if (document->isSong() || IsAudioFilename(document->filename())) {
+		return tr::lng_sr_music(tr::now);
+	} else if (document->isVideoFile()) {
+		return tr::lng_in_dlg_video(tr::now);
+	} else if (document->isAnimation()) {
+		return u"GIF"_q;
+	} else if (document->sticker()) {
+		return tr::lng_in_dlg_sticker(tr::now);
+	}
+	return tr::lng_in_dlg_file(tr::now);
+}
+
+} // namespace
+
+std::vector<AccessibleHistoryRow> BuildAccessibleHistoryRows(
+		const std::vector<Element*> &elements,
+		const Element *unreadBar,
+		bool splitGroups) {
+	auto result = std::vector<AccessibleHistoryRow>();
+	result.reserve(elements.size());
+	for (const auto view : elements) {
+		if (unreadBar && view == unreadBar) {
+			result.push_back({
+				.view = view,
+				.item = view->data(),
+				.kind = AccessibleHistoryRow::Kind::UnreadBar,
+			});
+		}
+		if (view->Has<DateBadge>() || view->displayDate()) {
+			result.push_back({
+				.view = view,
+				.item = view->data(),
+				.kind = AccessibleHistoryRow::Kind::DateHeader,
+			});
+		}
+		const auto media = view->media();
+		const auto partsCount = (splitGroups && media)
+			? media->accessibleGroupPartsCount()
+			: 0;
+		if (partsCount > 1) {
+			for (auto p = 0; p != partsCount; ++p) {
+				if (const auto partItem = media->accessibleGroupPartItem(p)) {
+					result.push_back({
+						.view = view,
+						.item = partItem,
+						.kind = AccessibleHistoryRow::Kind::GroupPart,
+						.groupPartIndex = p,
+					});
+				}
+			}
+		} else {
+			result.push_back({
+				.view = view,
+				.item = view->data(),
+				.kind = AccessibleHistoryRow::Kind::Message,
+			});
+		}
+	}
+	return result;
+}
+
+QString DateHeaderAccessibilityName(not_null<const Element*> view) {
+	return ItemDateText(view->data(), view->isScheduledUntilOnline());
+}
 
 QString MessageAccessibilityName(
 		not_null<const Element*> view,
 		not_null<History*> history) {
-	const auto item = view->data();
+	return MessageAccessibilityName(view, view->data(), history, {});
+}
 
+QString MessageAccessibilityName(
+		not_null<const Element*> view,
+		not_null<const HistoryItem*> item,
+		not_null<History*> history,
+		const MessageAccessibilityOptions &options) {
 	if (item->isService()) {
 		const auto text = item->notificationText().text;
 		return text.isEmpty() ? QString() : text;
 	}
 
 	QStringList lines;
+	if (options.selected) {
+		lines.push_back(tr::lng_sr_selected(tr::now));
+	}
+
+	const auto transferText = ActiveTransferStatusText(item);
+	if (!transferText.isEmpty()) {
+		lines.push_back(transferText);
+	}
 
 	const auto isBroadcast = history->peer->isBroadcast();
 	const auto omitSender = history->peer->isUser()
@@ -88,56 +239,28 @@ QString MessageAccessibilityName(
 	}
 
 	const auto &bodyText = item->originalText().text;
-	if (!bodyText.isEmpty()) {
-		lines.push_back(bodyText);
-	}
-
-	if (const auto media = item->media()) {
+	if (options.groupedSummary && options.groupedCount > 1) {
+		lines.push_back(options.groupedPlaylist
+			? tr::lng_sr_grouped_playlist(
+				tr::now,
+				lt_count,
+				options.groupedCount)
+			: tr::lng_sr_grouped_album(
+				tr::now,
+				lt_count,
+				options.groupedCount));
+		if (!bodyText.isEmpty()) {
+			lines.push_back(bodyText);
+		}
+	} else if (const auto media = item->media()) {
 		QStringList mediaParts;
+		QString fileSizeText;
 		if (const auto document = media->document()) {
-			if (document->isVoiceMessage()) {
-				mediaParts.push_back(tr::lng_in_dlg_audio(tr::now));
-			} else if (document->isVideoMessage()) {
-				mediaParts.push_back(tr::lng_in_dlg_video_message(tr::now));
-			} else if (document->isSong()) {
-				mediaParts.push_back(tr::lng_in_dlg_audio_file(tr::now));
-			} else if (document->isVideoFile()) {
-				mediaParts.push_back(tr::lng_in_dlg_video(tr::now));
-			} else if (document->isAnimation()) {
-				mediaParts.push_back(u"GIF"_q);
-			} else if (const auto sticker = document->sticker()) {
-				mediaParts.push_back(tr::lng_in_dlg_sticker(tr::now));
+			mediaParts.push_back(DocumentTypeLabel(document));
+			if (const auto sticker = document->sticker()) {
 				if (!sticker->alt.isEmpty()) {
 					mediaParts.push_back(sticker->alt);
 				}
-			} else {
-				mediaParts.push_back(tr::lng_in_dlg_file(tr::now));
-			}
-			if (document->uploading()) {
-				const auto percent = TransferProgressPercent(item);
-				mediaParts.push_back((percent >= 0)
-					? u"%1 %2%"_q.arg(
-						tr::lng_sr_chat_sending(tr::now)).arg(percent)
-					: tr::lng_sr_chat_sending(tr::now));
-			} else if (document->loading()) {
-				const auto percent = TransferProgressPercent(item);
-				mediaParts.push_back((percent >= 0)
-					? u"%1 %2%"_q.arg(
-						tr::lng_sr_message_downloading(tr::now)).arg(percent)
-					: tr::lng_sr_message_downloading(tr::now));
-			} else if (!document->filepath(true).isEmpty()
-					|| document->loadedInMediaCache()) {
-				mediaParts.push_back(
-					tr::lng_emoji_set_ready(tr::now));
-			} else {
-				mediaParts.push_back(
-					tr::lng_sr_message_not_downloaded(tr::now));
-			}
-			if (document->isVoiceMessage()
-				|| document->isVideoMessage()) {
-				mediaParts.push_back(item->isUnreadMedia()
-					? tr::lng_sr_message_not_played(tr::now)
-					: tr::lng_sr_message_played(tr::now));
 			}
 			if (const auto song = document->song()) {
 				if (!song->performer.isEmpty()) {
@@ -167,25 +290,27 @@ QString MessageAccessibilityName(
 				mediaParts.push_back(
 					Ui::FormatImageSizeText(document->dimensions));
 			}
+			if (document->isVoiceMessage()
+				|| document->isVideoMessage()) {
+				mediaParts.push_back(item->isUnreadMedia()
+					? tr::lng_sr_message_not_played(tr::now)
+					: tr::lng_sr_message_played(tr::now));
+			}
+			if (transferText.isEmpty()) {
+				if (!document->filepath(true).isEmpty()
+					|| document->loadedInMediaCache()) {
+					mediaParts.push_back(
+						tr::lng_emoji_set_ready(tr::now));
+				} else {
+					mediaParts.push_back(
+						tr::lng_sr_message_not_downloaded(tr::now));
+				}
+			}
 			if (document->size > 0) {
-				mediaParts.push_back(
-					Ui::FormatSizeText(document->size));
+				fileSizeText = Ui::FormatSizeText(document->size);
 			}
 		} else if (const auto photo = media->photo()) {
 			mediaParts.push_back(tr::lng_in_dlg_photo(tr::now));
-			if (photo->uploading()) {
-				const auto percent = TransferProgressPercent(item);
-				mediaParts.push_back((percent >= 0)
-					? u"%1 %2%"_q.arg(
-						tr::lng_sr_chat_sending(tr::now)).arg(percent)
-					: tr::lng_sr_chat_sending(tr::now));
-			} else if (photo->loading()) {
-				const auto percent = TransferProgressPercent(item);
-				mediaParts.push_back((percent >= 0)
-					? u"%1 %2%"_q.arg(
-						tr::lng_sr_message_downloading(tr::now)).arg(percent)
-					: tr::lng_sr_message_downloading(tr::now));
-			}
 			if (media->hasSpoiler()) {
 				mediaParts.push_back(
 					tr::lng_sr_message_spoiler(tr::now));
@@ -258,6 +383,12 @@ QString MessageAccessibilityName(
 		if (!mediaParts.isEmpty()) {
 			lines.push_back(mediaParts.join(u", "_q));
 		}
+		if (!bodyText.isEmpty()) {
+			lines.push_back(bodyText);
+		}
+		if (!fileSizeText.isEmpty()) {
+			lines.push_back(fileSizeText);
+		}
 		if (const auto webpage = media->webpage()) {
 			QStringList webParts;
 			if (!webpage->siteName.isEmpty()) {
@@ -273,6 +404,8 @@ QString MessageAccessibilityName(
 				lines.push_back(webParts.join(u": "_q));
 			}
 		}
+	} else if (!bodyText.isEmpty()) {
+		lines.push_back(bodyText);
 	}
 	if (const auto viewMedia = view->media()) {
 		const auto transcribed = viewMedia->transcribedText();
@@ -378,7 +511,11 @@ QString MessageAccessibilityName(
 				+ tr::lng_stats_overview_message_views(tr::now));
 		}
 	}
-	const auto dateTime = view->dateTime();
+	const auto dateTime = ItemDateTime(item);
+	if (options.includeDate) {
+		statusParts.push_back(
+			ItemDateText(item, view->isScheduledUntilOnline()));
+	}
 	statusParts.push_back(
 		tr::lng_schedule_at(tr::now)
 		+ u" "_q
@@ -584,20 +721,7 @@ QString MessageSubItemValue(
 			return {};
 		}
 		if (const auto document = media->document()) {
-			if (document->isVoiceMessage()) {
-				return tr::lng_in_dlg_audio(tr::now);
-			} else if (document->isVideoMessage()) {
-				return tr::lng_in_dlg_video_message(tr::now);
-			} else if (document->isSong()) {
-				return tr::lng_in_dlg_audio_file(tr::now);
-			} else if (document->isVideoFile()) {
-				return tr::lng_in_dlg_video(tr::now);
-			} else if (document->isAnimation()) {
-				return u"GIF"_q;
-			} else if (document->sticker()) {
-				return tr::lng_in_dlg_sticker(tr::now);
-			}
-			return tr::lng_in_dlg_file(tr::now);
+			return DocumentTypeLabel(document);
 		} else if (media->photo()) {
 			return tr::lng_in_dlg_photo(tr::now);
 		} else if (media->call()) {
@@ -1237,10 +1361,19 @@ int TransferProgressPercent(not_null<const HistoryItem*> item) {
 std::vector<InteractiveSubItem> CollectInteractiveSubItems(
 		not_null<const Element*> view,
 		not_null<History*> history) {
+	return CollectInteractiveSubItems(view, view->data(), history, -1);
+}
+
+std::vector<InteractiveSubItem> CollectInteractiveSubItems(
+		not_null<const Element*> view,
+		not_null<HistoryItem*> item,
+		not_null<History*> history,
+		int groupPartIndex) {
 	auto result = std::vector<InteractiveSubItem>();
 	const auto inner = view->innerGeometry();
+	const auto groupedMode = (groupPartIndex >= 0);
 
-	if (view->displayReply()) {
+	if (!groupedMode && view->displayReply()) {
 		if (const auto replyView = view->Get<Reply>()) {
 			if (const auto link = replyView->link()) {
 				auto name = MessageSubItemValue(
@@ -1268,84 +1401,121 @@ std::vector<InteractiveSubItem> CollectInteractiveSubItems(
 		}
 	}
 
-	for (const auto &textLink : view->collectTextLinks()) {
-		if (!textLink.handler) {
-			continue;
+	if (!groupedMode || item == view->data()) {
+		for (const auto &textLink : view->collectTextLinks()) {
+			if (!textLink.handler) {
+				continue;
+			}
+			auto label = textLink.text.trimmed();
+			if (label.isEmpty()) {
+				label = textLink.handler->tooltip();
+			}
+			if (label.isEmpty()) {
+				continue;
+			}
+			result.push_back({
+				.kind = InteractiveSubItem::Kind::TextLink,
+				.role = QAccessible::Link,
+				.name = std::move(label),
+				.link = textLink.handler,
+				.rect = inner,
+			});
 		}
-		auto label = textLink.text.trimmed();
-		if (label.isEmpty()) {
-			label = textLink.handler->tooltip();
-		}
-		if (label.isEmpty()) {
-			continue;
-		}
-		result.push_back({
-			.kind = InteractiveSubItem::Kind::TextLink,
-			.role = QAccessible::Link,
-			.name = std::move(label),
-			.link = textLink.handler,
-			.rect = inner,
-		});
 	}
 
-	if (const auto media = view->media()) {
-		if (const auto transcribeLink = media->transcribeButtonLink()) {
-			auto label = media->transcribeButtonText();
+	if (!groupedMode && Core::App().settings().inlineTranscribeButton()) {
+		if (const auto media = view->media()) {
+			if (const auto transcribeLink = media->transcribeButtonLink()) {
+				auto label = media->transcribeButtonText();
+				if (!label.isEmpty()) {
+					const auto geom = media->transcribeButtonGeometry();
+					result.push_back({
+						.kind = InteractiveSubItem::Kind::Transcribe,
+						.role = QAccessible::Button,
+						.name = std::move(label),
+						.link = transcribeLink,
+						.rect = geom.isEmpty() ? inner : geom,
+					});
+				}
+			}
+		}
+	}
+
+	if (!groupedMode
+		&& !Core::App().settings().groupedMediaIndividual()) {
+		if (const auto media = view->media()) {
+			const auto partsCount = media->accessibleGroupPartsCount();
+			if (partsCount > 1) {
+				for (auto p = 0; p != partsCount; ++p) {
+					const auto partItem = media->accessibleGroupPartItem(p);
+					const auto partLink = media->accessibleGroupPartLink(p);
+					if (!partItem || !partLink) {
+						continue;
+					}
+					const auto partRect = media->groupItemRect(p);
+					const auto mapped = partRect.isEmpty()
+						? inner
+						: partRect.translated(inner.topLeft());
+					result.push_back({
+						.kind = InteractiveSubItem::Kind::GroupPart,
+						.role = QAccessible::Button,
+						.name = MessageAccessibilityName(
+							view,
+							partItem,
+							history,
+							{}),
+						.link = partLink,
+						.rect = mapped,
+					});
+				}
+			}
+		}
+	}
+
+	if (!groupedMode) {
+		if (const auto commentsLink = view->commentsButtonLink()) {
+			auto label = view->commentsButtonText();
 			if (!label.isEmpty()) {
-				const auto geom = media->transcribeButtonGeometry();
+				const auto geom = view->commentsButtonGeometry();
 				result.push_back({
-					.kind = InteractiveSubItem::Kind::Transcribe,
+					.kind = InteractiveSubItem::Kind::Comments,
 					.role = QAccessible::Button,
 					.name = std::move(label),
-					.link = transcribeLink,
+					.link = commentsLink,
 					.rect = geom.isEmpty() ? inner : geom,
 				});
 			}
 		}
-	}
 
-	if (const auto commentsLink = view->commentsButtonLink()) {
-		auto label = view->commentsButtonText();
-		if (!label.isEmpty()) {
-			const auto geom = view->commentsButtonGeometry();
-			result.push_back({
-				.kind = InteractiveSubItem::Kind::Comments,
-				.role = QAccessible::Button,
-				.name = std::move(label),
-				.link = commentsLink,
-				.rect = geom.isEmpty() ? inner : geom,
-			});
-		}
-	}
-
-	if (const auto keyboard = view->inlineReplyKeyboard()) {
-		for (const auto &button : keyboard->collectAccessibleButtons()) {
-			result.push_back({
-				.kind = InteractiveSubItem::Kind::InlineButton,
-				.role = QAccessible::Button,
-				.name = button.text,
-				.link = button.link,
-				.rect = button.rect.isEmpty() ? inner : button.rect,
-				.gridRow = button.row,
-				.gridColumn = button.column,
-			});
-		}
-	}
-
-	if (const auto reactions = view->reactionsList()) {
-		for (const auto &reaction : reactions->collectAccessibleReactions()) {
-			if (reaction.label.isEmpty() || !reaction.link) {
-				continue;
+		if (const auto keyboard = view->inlineReplyKeyboard()) {
+			for (const auto &button : keyboard->collectAccessibleButtons()) {
+				result.push_back({
+					.kind = InteractiveSubItem::Kind::InlineButton,
+					.role = QAccessible::Button,
+					.name = button.text,
+					.link = button.link,
+					.rect = button.rect.isEmpty() ? inner : button.rect,
+					.gridRow = button.row,
+					.gridColumn = button.column,
+				});
 			}
-			result.push_back({
-				.kind = InteractiveSubItem::Kind::Reaction,
-				.role = QAccessible::Button,
-				.name = reaction.label,
-				.link = reaction.link,
-				.rect = reaction.geometry.isEmpty() ? inner : reaction.geometry,
-				.checkable = !reaction.id.paid(),
-				.checked = reaction.chosen,
-			});
+		}
+
+		if (const auto reactions = view->reactionsList()) {
+			for (const auto &reaction : reactions->collectAccessibleReactions()) {
+				if (reaction.label.isEmpty() || !reaction.link) {
+					continue;
+				}
+				result.push_back({
+					.kind = InteractiveSubItem::Kind::Reaction,
+					.role = QAccessible::Button,
+					.name = reaction.label,
+					.link = reaction.link,
+					.rect = reaction.geometry.isEmpty() ? inner : reaction.geometry,
+					.checkable = !reaction.id.paid(),
+					.checked = reaction.chosen,
+				});
+			}
 		}
 	}
 
@@ -1414,6 +1584,79 @@ QRect InteractiveSubItemWidgetRect(
 	auto mapped = subItem.rect.translated(0, messageRect.top());
 	mapped = mapped.intersected(messageRect);
 	return mapped.isEmpty() ? messageRect : mapped;
+}
+
+QString MediaItemAccessibilityName(
+		not_null<const HistoryItem*> item,
+		bool selected) {
+	QStringList parts;
+	if (selected) {
+		parts.push_back(tr::lng_sr_selected(tr::now));
+	}
+	const auto media = item->media();
+	if (media) {
+		if (const auto document = media->document()) {
+			const auto percent = TransferProgressPercent(item);
+			if (document->uploading()) {
+				parts.push_back((percent >= 0)
+					? u"%1 %2%"_q.arg(
+						tr::lng_sr_chat_sending(tr::now)).arg(percent)
+					: tr::lng_sr_chat_sending(tr::now));
+			} else if (document->loading()) {
+				parts.push_back((percent >= 0)
+					? u"%1 %2%"_q.arg(
+						tr::lng_sr_message_downloading(tr::now)).arg(percent)
+					: tr::lng_sr_message_downloading(tr::now));
+			}
+			auto mediaParts = QStringList();
+			mediaParts.push_back(DocumentTypeLabel(document));
+			if (const auto song = document->song()) {
+				const auto title = Ui::Text::FormatSongName(
+					document->filename(),
+					song->title,
+					song->performer).string();
+				if (!title.isEmpty()) {
+					mediaParts.push_back(title);
+				}
+			} else if (!document->filename().isEmpty()) {
+				mediaParts.push_back(document->filename());
+			}
+			if (const auto duration = document->duration(); duration > 0) {
+				mediaParts.push_back(Ui::FormatDurationText(duration / 1000));
+			}
+			parts.push_back(mediaParts.join(u", "_q));
+		} else if (media->photo()) {
+			parts.push_back(tr::lng_in_dlg_photo(tr::now));
+		}
+	}
+	const auto text = item->originalText().text.trimmed();
+	if (!text.isEmpty()) {
+		parts.push_back(text);
+	}
+	if (media) {
+		if (const auto page = media->webpage()) {
+			if (!page->title.isEmpty() && !text.contains(page->title)) {
+				parts.push_back(page->title);
+			}
+			if (!page->displayUrl.isEmpty()
+				&& !text.contains(page->displayUrl)) {
+				parts.push_back(page->displayUrl);
+			} else if (!page->url.isEmpty() && !text.contains(page->url)) {
+				parts.push_back(page->url);
+			}
+		}
+		if (const auto document = media->document();
+			document && document->size > 0) {
+			parts.push_back(Ui::FormatSizeText(document->size));
+		}
+	}
+	const auto dateText = QLocale().toString(
+		ItemDateTime(item),
+		QLocale::ShortFormat);
+	if (!dateText.isEmpty()) {
+		parts.push_back(dateText);
+	}
+	return parts.join(u", "_q);
 }
 
 } // namespace HistoryView
