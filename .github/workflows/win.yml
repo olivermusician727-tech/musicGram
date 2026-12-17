@@ -255,7 +255,7 @@ jobs:
           -D DESKTOP_APP_DISABLE_CRASH_REPORTS=OFF ^
           %TDESKTOP_BUILD_DEFINE%
 
-          cmake --build ..\out --config Release --parallel 1 -- /m:1 /p:CL_MPCount=1 /p:MultiProcessorCompilation=false
+          cmake --build ..\out --config Release --parallel 1 -- /m:1 /p:CL_MPCount=1 /p:MultiProcessorCompilation=false /p:PreferredToolArchitecture=x64 || cmake --build ..\out --config Release --parallel 1 -- /m:1 /p:CL_MPCount=1 /p:MultiProcessorCompilation=false /p:PreferredToolArchitecture=x64
 
       - name: Move artifact.
         if: (env.UPLOAD_ARTIFACT == 'true') || (github.ref == 'refs/heads/nightly')
