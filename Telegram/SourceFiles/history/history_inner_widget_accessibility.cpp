@@ -1617,7 +1617,7 @@ QString MediaItemAccessibilityName(
 			auto mediaParts = QStringList();
 			mediaParts.push_back(DocumentTypeLabel(document));
 			if (const auto song = document->song()) {
-				const auto title = Ui::FormatSongName(
+				const auto title = Ui::Text::FormatSongName(
 					document->filename(),
 					song->title,
 					song->performer).string();
