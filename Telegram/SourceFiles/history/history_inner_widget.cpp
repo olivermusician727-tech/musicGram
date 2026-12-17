@@ -6323,7 +6323,7 @@ void HistoryInner::setAccessibilityFocusedItem(
 		&& _accessibilityFocusedItem == item) {
 		return;
 	}
-	const auto nextDate = item ? item->dateTime().date() : QDate();
+	const auto nextDate = item ? ItemDateTime(item).date() : QDate();
 	_accessibilityDateChangedOnFocus = nextDate.isValid()
 		&& _accessibilityLastItemDate.isValid()
 		&& (nextDate != _accessibilityLastItemDate);
@@ -7476,7 +7476,7 @@ void HistoryInner::applyAccessibilityFocus(
 	const auto item = (r && (r->kind == Kind::Message || r->kind == Kind::GroupPart))
 		? r->item.get()
 		: nullptr;
-	const auto nextDate = item ? item->dateTime().date() : QDate();
+	const auto nextDate = item ? ItemDateTime(item).date() : QDate();
 	_accessibilityDateChangedOnFocus = nextDate.isValid()
 		&& _accessibilityLastItemDate.isValid()
 		&& (nextDate != _accessibilityLastItemDate);

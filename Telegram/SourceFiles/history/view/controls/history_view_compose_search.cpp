@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/controls/history_view_compose_search.h"
 
 #include "api/api_messages_search_merged.h"
+#include "base/event_filter.h"
 #include "boxes/peer_list_box.h"
 #include "core/click_handler_types.h"
 #include "core/ui_integration.h"
@@ -833,21 +834,21 @@ void BottomBar::setCurrent(int current) {
 }
 
 void BottomBar::updateText(int current) {
-	if (_total < 0) {
-		_counter->setText(QString());
-	} else if (_total) {
-		_counter->setText(tr::lng_search_messages_n_of_amount(
+	auto text = QString();
+	if (_total > 0) {
+		text = tr::lng_search_messages_n_of_amount(
 			tr::now,
 			lt_n,
 			QString::number(current),
 			lt_amount,
-			QString::number(_total)));
-	} else {
-		_counter->setText(tr::lng_search_messages_none(tr::now));
+			QString::number(_total));
+	} else if (_total == 0) {
+		text = tr::lng_search_messages_none(tr::now);
 	}
-	_showList->setAccessibleName(_counter->text().isEmpty()
+	_counter->setText(text);
+	_showList->setAccessibleName(text.isEmpty()
 		? tr::lng_search_messages_none(tr::now)
-		: _counter->text());
+		: text);
 }
 
 rpl::producer<BottomBar::Index> BottomBar::showItemRequests() const {

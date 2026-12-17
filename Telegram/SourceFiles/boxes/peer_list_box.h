@@ -830,8 +830,8 @@ public:
 	bool accessibilityChildSubItemSupportsActions(
 		int row,
 		int column) const override;
-	void accessibilityChildSubItemSetFocus(int row, int column) override;
-	void accessibilityChildSubItemActivate(int row, int column) override;
+	void accessibilityChildSubItemSetFocus(quintptr identity, int column) override;
+	void accessibilityChildSubItemActivate(quintptr identity, int column) override;
 
 	[[nodiscard]] auto scrollToRequests() const {
 		return _scrollToRequests.events();

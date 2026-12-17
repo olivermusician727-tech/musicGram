@@ -3196,8 +3196,11 @@ bool PeerListContent::accessibilityChildSubItemSupportsActions(
 	return entry && column == 0 && !entry->elementDisabled(1);
 }
 
-void PeerListContent::accessibilityChildSubItemSetFocus(int row, int column) {
-	if (column != 0 || !getRow(RowIndex(row))) {
+void PeerListContent::accessibilityChildSubItemSetFocus(
+		quintptr identity,
+		int column) {
+	const auto row = accessibilityChildIndexByIdentity(identity);
+	if (column != 0 || row < 0 || !getRow(RowIndex(row))) {
 		return;
 	}
 	setFocus();
@@ -3209,8 +3212,11 @@ void PeerListContent::accessibilityChildSubItemSetFocus(int row, int column) {
 	accessibilityChildSubItemFocused(row, 0);
 }
 
-void PeerListContent::accessibilityChildSubItemActivate(int row, int column) {
-	if (column != 0) {
+void PeerListContent::accessibilityChildSubItemActivate(
+		quintptr identity,
+		int column) {
+	const auto row = accessibilityChildIndexByIdentity(identity);
+	if (column != 0 || row < 0) {
 		return;
 	}
 	if (const auto entry = getRow(RowIndex(row))) {

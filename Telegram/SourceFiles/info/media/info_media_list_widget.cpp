@@ -3279,7 +3279,7 @@ void ListWidget::setKeyboardFocusIndex(int index, bool announce) {
 	_keyboardFocusIndex = index;
 	const auto geom = itemGeometryByIndex(index);
 	if (!geom.isEmpty()) {
-		_scrollToRequests.fire(std::max(0, geom.top() - st::infoMediaSkip));
+		_scrollToRequests.fire_copy(std::max(0, geom.top() - st::infoMediaSkip));
 	}
 	if (announce && hasFocus()) {
 		accessibilityChildFocused(index);

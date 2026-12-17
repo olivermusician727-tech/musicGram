@@ -6990,7 +6990,7 @@ void ListWidget::setAccessibilityFocusedItem(
 		&& _accessibilityFocusedItem == item) {
 		return;
 	}
-	const auto nextDate = item ? item->dateTime().date() : QDate();
+	const auto nextDate = item ? ItemDateTime(item).date() : QDate();
 	_accessibilityDateChangedOnFocus = nextDate.isValid()
 		&& _accessibilityLastItemDate.isValid()
 		&& (nextDate != _accessibilityLastItemDate);
@@ -7804,7 +7804,7 @@ void ListWidget::applyAccessibilityFocus(
 		? r->item.get()
 		: nullptr;
 	_explicitNavigations.fire(item ? item->fullId() : FullMsgId());
-	const auto nextDate = item ? item->dateTime().date() : QDate();
+	const auto nextDate = item ? ItemDateTime(item).date() : QDate();
 	_accessibilityDateChangedOnFocus = nextDate.isValid()
 		&& _accessibilityLastItemDate.isValid()
 		&& (nextDate != _accessibilityLastItemDate);

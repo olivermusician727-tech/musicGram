@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history_inner_widget_accessibility.h"
 
+#include "api/api_common.h"
 #include "base/unixtime.h"
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -29,6 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
+#include "ui/text/format_song_name.h"
 #include "ui/text/format_values.h"
 
 #include <algorithm>
@@ -167,7 +169,10 @@ std::vector<AccessibleHistoryRow> BuildAccessibleHistoryRows(
 }
 
 QString DateHeaderAccessibilityName(not_null<const Element*> view) {
-	return ItemDateText(view->data(), view->isScheduledUntilOnline());
+	const auto item = view->data();
+	return ItemDateText(
+		item,
+		item->date() == Api::kScheduledUntilOnlineTimestamp);
 }
 
 QString MessageAccessibilityName(
@@ -513,8 +518,9 @@ QString MessageAccessibilityName(
 	}
 	const auto dateTime = ItemDateTime(item);
 	if (options.includeDate) {
-		statusParts.push_back(
-			ItemDateText(item, view->isScheduledUntilOnline()));
+		statusParts.push_back(ItemDateText(
+			item,
+			item->date() == Api::kScheduledUntilOnlineTimestamp));
 	}
 	statusParts.push_back(
 		tr::lng_schedule_at(tr::now)
@@ -1611,7 +1617,7 @@ QString MediaItemAccessibilityName(
 			auto mediaParts = QStringList();
 			mediaParts.push_back(DocumentTypeLabel(document));
 			if (const auto song = document->song()) {
-				const auto title = Ui::Text::FormatSongName(
+				const auto title = Ui::FormatSongName(
 					document->filename(),
 					song->title,
 					song->performer).string();
