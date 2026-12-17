@@ -43,7 +43,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/ui/dialogs_video_userpic.h"
 #include "history/history_item_components.h"
 #include "history/view/history_view_reply.h"
-#include "window/window_accessibility.h"
+#include "window/window_accessible_announcer.h"
 #include "history/view/media/history_view_gram_transfer.h"
 #include "history/view/media/history_view_media.h"
 #include "history/view/reactions/history_view_reactions_accessible_box.h"

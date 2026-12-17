@@ -8,7 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_transcribe_button.h"
 
 #include "api/api_transcribes.h"
-#include "window/window_accessibility.h"
+#include "window/window_accessible_announcer.h"
 #include "apiwrap.h"
 #include "base/unixtime.h"
 #include "boxes/premium_preview_box.h"
