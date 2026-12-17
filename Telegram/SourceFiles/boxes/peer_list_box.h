@@ -716,6 +716,7 @@ public:
 	};
 	SkipResult selectSkip(int direction);
 	void selectSkipPage(int height, int direction);
+	void selectFirst();
 	void selectLast();
 
 	enum class Mode {

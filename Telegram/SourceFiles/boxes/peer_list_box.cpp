@@ -246,8 +246,7 @@ void PeerListBox::keyPressEvent(QKeyEvent *e) {
 		content()->selectSkipPage(height(), -1);
 		e->accept();
 	} else if (e->key() == Qt::Key_Home) {
-		content()->setSelected(PeerListContent::Selected());
-		content()->selectSkip(1);
+		content()->selectFirst();
 		e->accept();
 	} else if (e->key() == Qt::Key_End) {
 		content()->selectLast();
@@ -2418,6 +2417,11 @@ void PeerListContent::selectSkipPage(int height, int direction) {
 		return;
 	}
 	selectSkip(rowsToSkip * direction);
+}
+
+void PeerListContent::selectFirst() {
+	setSelected(Selected());
+	selectSkip(1);
 }
 
 void PeerListContent::selectLast() {
