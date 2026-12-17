@@ -166,16 +166,31 @@ void Transcribes::toggle(not_null<HistoryItem*> item) {
 			load(item);
 		}
 		_session->data().requestItemResize(item);
+		_updates.fire_copy(id);
 	} else if (i->second.local
 		&& (i->second.pending || i->second.result.isEmpty())) {
 		forget(id);
 		_session->data().requestItemResize(item);
+		_updates.fire_copy(id);
 	} else if (!i->second.requestId) {
 		i->second.shown = !i->second.shown;
 		if (i->second.roundview) {
 			_session->data().requestItemViewRefresh(item);
 		}
 		_session->data().requestItemResize(item);
+		_updates.fire_copy(id);
+		if (!i->second.shown && !i->second.result.isEmpty()) {
+			Window::AnnounceAccessibleAlert(
+				tr::lng_sr_transcription_hidden(tr::now));
+		} else if (i->second.shown
+			&& !i->second.pending
+			&& !i->second.result.isEmpty()) {
+			Window::AnnounceAccessibleAlert(
+				tr::lng_sr_transcription_label(
+					tr::now,
+					lt_text,
+					i->second.result));
+		}
 	}
 }
 
@@ -247,6 +262,7 @@ void Transcribes::apply(const MTPDupdateTranscribedAudio &update) {
 					lt_text,
 					j->second.result));
 		}
+		_updates.fire_copy(i->second);
 	}
 }
 
@@ -303,6 +319,7 @@ void Transcribes::load(not_null<HistoryItem*> item) {
 						lt_text,
 						entry.result));
 			}
+			_updates.fire_copy(id);
 		}
 	}).fail([=](const MTP::Error &error) {
 		auto &entry = _map[id];
@@ -322,6 +339,7 @@ void Transcribes::load(not_null<HistoryItem*> item) {
 						lt_text,
 						entry.result));
 			}
+			_updates.fire_copy(id);
 		}
 	}).send();
 	const auto document = ItemDocument(item);
@@ -393,6 +411,7 @@ void Transcribes::localFinished(
 		if (result == Result::Unavailable) {
 			ShowDictationSettings(item);
 		}
+		_updates.fire_copy(id);
 	}
 }
 

@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/wrap/vertical_layout.h"
+#include "window/window_accessible_announcer.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 
@@ -57,10 +58,45 @@ void BuildVoiceTranscriptionSection(SectionBuilder &builder) {
 		}) | rpl::on_next([=](bool value) {
 			settings->setInlineTranscribeButton(value);
 			Core::App().saveSettingsDelayed();
+			Window::AnnounceAccessibleAlert(value
+				? tr::lng_sr_checked(tr::now)
+				: tr::lng_sr_not_checked(tr::now));
 		}, toggle->lifetime());
 	}
 
 	builder.addDividerText(tr::lng_settings_accessibility_inline_transcribe_about());
+}
+
+void BuildMediaMetadataSection(SectionBuilder &builder) {
+	const auto settings = &Core::App().settings();
+
+	const auto toggle = builder.addCheckbox({
+		.id = u"accessibility/hide_media_metadata"_q,
+		.title = tr::lng_settings_accessibility_hide_media_metadata(),
+		.checked = settings->hideMediaMetadata(),
+		.keywords = {
+			u"photo"_q,
+			u"video"_q,
+			u"filename"_q,
+			u"dimensions"_q,
+			u"metadata"_q,
+		},
+	});
+	if (toggle) {
+		toggle->checkedChanges(
+		) | rpl::filter([=](bool value) {
+			return (value != settings->hideMediaMetadata());
+		}) | rpl::on_next([=](bool value) {
+			settings->setHideMediaMetadata(value);
+			Core::App().saveSettingsDelayed();
+			Window::AnnounceAccessibleAlert(value
+				? tr::lng_sr_checked(tr::now)
+				: tr::lng_sr_not_checked(tr::now));
+		}, toggle->lifetime());
+	}
+
+	builder.addDividerText(
+		tr::lng_settings_accessibility_hide_media_metadata_about());
 }
 
 void BuildGroupedMediaSection(SectionBuilder &builder) {
@@ -110,6 +146,7 @@ void BuildGroupedMediaSection(SectionBuilder &builder) {
 		}) | rpl::on_next([=](bool value) {
 			settings->setGroupedMediaIndividual(value);
 			Core::App().saveSettingsDelayed();
+			Window::AnnounceAccessibleAlert(tr::lng_sr_checked(tr::now));
 		}, inner->lifetime());
 
 		return SectionBuilder::WidgetToAdd{ .widget = std::move(wrap) };
@@ -144,6 +181,7 @@ const auto kMeta = BuildHelper({
 	.icon = &st::menuIconInfo,
 }, [](SectionBuilder &builder) {
 	BuildVoiceTranscriptionSection(builder);
+	BuildMediaMetadataSection(builder);
 	BuildGroupedMediaSection(builder);
 });
 

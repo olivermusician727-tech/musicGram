@@ -929,14 +929,22 @@ void SetupMenuAndShortcuts(
 				? std::optional<QPoint>(ce->globalPos())
 				: std::optional<QPoint>(keyboardMenuPos());
 			if (showMenu(pos)) {
+				ce->accept();
 				return base::EventFilterResult::Cancel;
 			}
-		} else if (e->type() == QEvent::KeyPress) {
+		} else if (e->type() == QEvent::ShortcutOverride
+			|| e->type() == QEvent::KeyPress) {
 			const auto k = static_cast<QKeyEvent*>(e.get());
 			if ((k->key() == Qt::Key_Menu)
 				|| (k->key() == Qt::Key_F10
 					&& (k->modifiers() & Qt::ShiftModifier))) {
-				if (showMenu(keyboardMenuPos())) {
+				if (e->type() == QEvent::ShortcutOverride) {
+					if (details().type != Type::Disabled) {
+						k->accept();
+						return base::EventFilterResult::Cancel;
+					}
+				} else if (showMenu(keyboardMenuPos())) {
+					k->accept();
 					return base::EventFilterResult::Cancel;
 				}
 			}
@@ -946,15 +954,18 @@ void SetupMenuAndShortcuts(
 	if (field) {
 		base::install_event_filter(button, field, [=](not_null<QEvent*> e) {
 			const auto type = e->type();
-			if (type == QEvent::ShortcutOverride || type == QEvent::KeyPress) {
+			if (type == QEvent::ShortcutOverride
+				|| type == QEvent::KeyPress
+				|| type == QEvent::KeyRelease) {
 				const auto k = static_cast<QKeyEvent*>(e.get());
 				const auto modifiers = k->modifiers()
 					& (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier);
 				if ((k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter)
 					&& (modifiers == (Qt::ControlModifier | Qt::ShiftModifier))) {
 					if (details().type != Type::Disabled) {
-						if (type == QEvent::ShortcutOverride) {
-							e->accept();
+						k->accept();
+						if (type == QEvent::ShortcutOverride
+							|| type == QEvent::KeyRelease) {
 							return base::EventFilterResult::Cancel;
 						} else if (showMenu(keyboardMenuPos())) {
 							return base::EventFilterResult::Cancel;

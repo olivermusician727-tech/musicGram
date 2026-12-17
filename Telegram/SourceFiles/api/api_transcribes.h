@@ -59,6 +59,9 @@ public:
 	};
 
 	void toggle(not_null<HistoryItem*> item);
+	[[nodiscard]] rpl::producer<FullMsgId> updates() const {
+		return _updates.events();
+	}
 	[[nodiscard]] const Entry &entry(not_null<HistoryItem*> item) const;
 	[[nodiscard]] bool onDevice(not_null<HistoryItem*> item) const;
 
@@ -101,6 +104,7 @@ private:
 	bool _onDevice = false;
 
 	base::flat_map<FullMsgId, SummaryEntry> _summaries;
+	rpl::event_stream<FullMsgId> _updates;
 
 };
 

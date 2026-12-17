@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/message_field.h" // FactcheckFieldIniter.
 #include "core/application.h"
 #include "core/click_handler_types.h"
+#include "core/core_settings.h"
 #include "core/file_utilities.h"
 #include "core/shortcuts.h"
 #include "data/components/ephemeral_messages.h"
@@ -522,6 +523,7 @@ void AddDocumentActions(
 		&& !sending
 		&& !item->isScheduled()
 		&& !item->isAdminLogEntry()
+		&& !Core::App().settings().inlineTranscribeButton()
 		&& !(item->media() && item->media()->ttlSeconds())) {
 		auto &transcribes = session->api().transcribes();
 		const auto restricted = !session->premium()
@@ -531,12 +533,21 @@ void AddDocumentActions(
 			|| (transcribes.trialsSupport()
 				&& document->duration() <= transcribes.trialsMaxLengthMs());
 		if (allowed) {
-			const auto shown = transcribes.entry(item).shown;
+			const auto &entry = transcribes.entry(item);
 			const auto owner = &item->history()->owner();
+			const auto label = (entry.shown && (entry.requestId || entry.pending))
+				? tr::lng_sr_transcribing(tr::now)
+				: (entry.shown
+					&& (!entry.result.isEmpty()
+						|| entry.toolong
+						|| entry.failed
+						|| entry.unrecognized))
+				? tr::lng_sr_hide_transcription(tr::now)
+				: (!entry.shown && !entry.result.isEmpty())
+				? tr::lng_sr_show_transcription(tr::now)
+				: tr::lng_sr_transcribe_to_text(tr::now);
 			menu->addAction(
-				shown
-					? tr::lng_sr_hide_transcription(tr::now)
-					: tr::lng_sr_transcribe_to_text(tr::now),
+				label,
 				[=] {
 					if (const auto current = owner->message(contextId)) {
 						session->api().transcribes().toggle(current);

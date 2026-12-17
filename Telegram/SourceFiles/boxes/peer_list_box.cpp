@@ -235,16 +235,28 @@ void PeerListBox::prepare() {
 void PeerListBox::keyPressEvent(QKeyEvent *e) {
 	if (e->key() == Qt::Key_Down) {
 		content()->selectSkip(1);
+		e->accept();
 	} else if (e->key() == Qt::Key_Up) {
 		content()->selectSkip(-1);
+		e->accept();
 	} else if (e->key() == Qt::Key_PageDown) {
 		content()->selectSkipPage(height(), 1);
+		e->accept();
 	} else if (e->key() == Qt::Key_PageUp) {
 		content()->selectSkipPage(height(), -1);
+		e->accept();
+	} else if (e->key() == Qt::Key_Home) {
+		content()->setSelected(PeerListContent::Selected());
+		content()->selectSkip(1);
+		e->accept();
+	} else if (e->key() == Qt::Key_End) {
+		content()->selectLast();
+		e->accept();
 	} else if (e->key() == Qt::Key_Escape
 			&& _select
 			&& !_select->entity()->getQuery().isEmpty()) {
 		_select->entity()->clearQuery();
+		e->accept();
 	} else {
 		BoxContent::keyPressEvent(e);
 	}
@@ -3265,12 +3277,14 @@ void PeerListContent::keyPressEvent(QKeyEvent *e) {
 		selectSkipPage(height(), 1);
 		e->accept();
 		return;
-	} else if (key == Qt::Key_Home) {
+	} else if (key == Qt::Key_Home
+		|| (key == Qt::Key_Home && (e->modifiers() & Qt::ControlModifier))) {
 		setSelected(Selected());
 		selectSkip(1);
 		e->accept();
 		return;
-	} else if (key == Qt::Key_End) {
+	} else if (key == Qt::Key_End
+		|| (key == Qt::Key_End && (e->modifiers() & Qt::ControlModifier))) {
 		selectLast();
 		e->accept();
 		return;
@@ -3288,9 +3302,9 @@ void PeerListContent::keyPressEvent(QKeyEvent *e) {
 					} else {
 						accessibilityChildFocused(_selected.index.value);
 					}
-					e->accept();
-					return;
 				}
+				e->accept();
+				return;
 			}
 		}
 	} else if ((key == Qt::Key_Return

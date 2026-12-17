@@ -327,6 +327,9 @@ public:
 	[[nodiscard]] virtual QString transcribedText() const {
 		return QString();
 	}
+	[[nodiscard]] virtual bool isMediaLoaded() const {
+		return false;
+	}
 
 	[[nodiscard]] virtual int accessibleGroupPartsCount() const {
 		return 0;

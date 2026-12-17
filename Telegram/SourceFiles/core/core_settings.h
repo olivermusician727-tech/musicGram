@@ -452,6 +452,16 @@ public:
 		_groupedMediaIndividual = value;
 	}
 
+	[[nodiscard]] bool hideMediaMetadata() const {
+		return _hideMediaMetadata.current();
+	}
+	[[nodiscard]] rpl::producer<bool> hideMediaMetadataValue() const {
+		return _hideMediaMetadata.value();
+	}
+	void setHideMediaMetadata(bool value) {
+		_hideMediaMetadata = value;
+	}
+
 	void setSendSubmitWay(Ui::InputSubmitSettings value) {
 		_sendSubmitWay = value;
 	}
@@ -1137,6 +1147,7 @@ private:
 	bool _sendSilentByDefault = false;
 	rpl::variable<bool> _inlineTranscribeButton = true;
 	rpl::variable<bool> _groupedMediaIndividual = true;
+	rpl::variable<bool> _hideMediaMetadata = false;
 	Ui::SendFilesWay _sendFilesWay = Ui::SendFilesWay();
 	rpl::variable<Ui::InputSubmitSettings> _sendSubmitWay
 		= Ui::InputSubmitSettings();

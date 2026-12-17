@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "data/data_document.h"
+#include "data/data_document_media.h"
 #include "data/data_game.h"
 #include "data/data_media_types.h"
 #include "data/data_message_reaction_id.h"
@@ -100,6 +101,22 @@ namespace {
 		}
 	}
 	return {};
+}
+
+[[nodiscard]] bool IsDocumentDownloaded(
+		not_null<DocumentData*> document,
+		const Media *viewMedia = nullptr) {
+	if (!document->filepath(true).isEmpty()
+		|| document->loadedInMediaCache()) {
+		return true;
+	}
+	if (viewMedia && viewMedia->isMediaLoaded()) {
+		return true;
+	}
+	if (const auto active = document->activeMediaView()) {
+		return active->loaded() || !active->bytes().isEmpty();
+	}
+	return false;
 }
 
 [[nodiscard]] QString DocumentTypeLabel(not_null<DocumentData*> document) {
@@ -260,6 +277,9 @@ QString MessageAccessibilityName(
 	} else if (const auto media = item->media()) {
 		QStringList mediaParts;
 		QString fileSizeText;
+		if (Core::App().settings().hideMediaMetadata()) {
+			return {};
+		}
 		if (const auto document = media->document()) {
 			mediaParts.push_back(DocumentTypeLabel(document));
 			if (const auto sticker = document->sticker()) {
@@ -275,10 +295,14 @@ QString MessageAccessibilityName(
 					mediaParts.push_back(song->title);
 				}
 			}
+			const auto hideMediaMeta = Core::App().settings().hideMediaMetadata();
+			const auto isVisualMedia = document->isVideoFile()
+				|| document->isImage();
 			if (!document->isSong()
 				&& !document->isVoiceMessage()
 				&& !document->isVideoMessage()
-				&& !document->sticker()) {
+				&& !document->sticker()
+				&& !(hideMediaMeta && isVisualMedia)) {
 				const auto name = document->filename();
 				if (!name.isEmpty()) {
 					mediaParts.push_back(name);
@@ -290,8 +314,8 @@ QString MessageAccessibilityName(
 					Ui::FormatDurationText(duration / 1000));
 			}
 			if (!document->dimensions.isEmpty()
-				&& (document->isVideoFile()
-					|| document->isImage())) {
+				&& isVisualMedia
+				&& !hideMediaMeta) {
 				mediaParts.push_back(
 					Ui::FormatImageSizeText(document->dimensions));
 			}
@@ -302,8 +326,7 @@ QString MessageAccessibilityName(
 					: tr::lng_sr_message_played(tr::now));
 			}
 			if (transferText.isEmpty()) {
-				if (!document->filepath(true).isEmpty()
-					|| document->loadedInMediaCache()) {
+				if (IsDocumentDownloaded(document, view->media())) {
 					mediaParts.push_back(
 						tr::lng_emoji_set_ready(tr::now));
 				} else {
@@ -320,11 +343,13 @@ QString MessageAccessibilityName(
 				mediaParts.push_back(
 					tr::lng_sr_message_spoiler(tr::now));
 			}
-			const auto large = photo->size(
-				Data::PhotoSize::Large);
-			if (large && !large->isEmpty()) {
-				mediaParts.push_back(
-					Ui::FormatImageSizeText(*large));
+			if (!Core::App().settings().hideMediaMetadata()) {
+				const auto large = photo->size(
+					Data::PhotoSize::Large);
+				if (large && !large->isEmpty()) {
+					mediaParts.push_back(
+						Ui::FormatImageSizeText(*large));
+				}
 			}
 		} else if (const auto call = media->call()) {
 			const auto notification = item->notificationText().text;
@@ -726,6 +751,9 @@ QString MessageSubItemValue(
 		if (!media) {
 			return {};
 		}
+		if (Core::App().settings().hideMediaMetadata()) {
+			return {};
+		}
 		if (const auto document = media->document()) {
 			return DocumentTypeLabel(document);
 		} else if (media->photo()) {
@@ -738,6 +766,9 @@ QString MessageSubItemValue(
 	case MessageSubItem::Download: {
 		const auto media = data->media();
 		if (!media) {
+			return {};
+		}
+		if (Core::App().settings().hideMediaMetadata()) {
 			return {};
 		}
 		if (const auto document = media->document()) {
@@ -753,8 +784,7 @@ QString MessageSubItemValue(
 					? u"%1 %2%"_q.arg(
 						tr::lng_sr_message_downloading(tr::now)).arg(percent)
 					: tr::lng_sr_message_downloading(tr::now);
-			} else if (!document->filepath(true).isEmpty()
-				|| document->loadedInMediaCache()) {
+			} else if (IsDocumentDownloaded(document)) {
 				return tr::lng_emoji_set_ready(tr::now);
 			}
 			return tr::lng_sr_message_not_downloaded(tr::now);
@@ -830,7 +860,9 @@ QString MessageSubItemValue(
 			|| document->isSong()
 			|| document->isVoiceMessage()
 			|| document->isVideoMessage()
-			|| document->sticker()) {
+			|| document->sticker()
+			|| (Core::App().settings().hideMediaMetadata()
+				&& (document->isVideoFile() || document->isImage()))) {
 			return {};
 		}
 		return document->filename();
@@ -838,6 +870,9 @@ QString MessageSubItemValue(
 	case MessageSubItem::Duration: {
 		const auto media = data->media();
 		if (!media) {
+			return {};
+		}
+		if (Core::App().settings().hideMediaMetadata()) {
 			return {};
 		}
 		if (const auto document = media->document()) {
@@ -855,6 +890,9 @@ QString MessageSubItemValue(
 	case MessageSubItem::Dimensions: {
 		const auto media = data->media();
 		if (!media) {
+			return {};
+		}
+		if (Core::App().settings().hideMediaMetadata()) {
 			return {};
 		}
 		if (const auto document = media->document()) {
@@ -1601,6 +1639,9 @@ QString MediaItemAccessibilityName(
 	}
 	const auto media = item->media();
 	if (media) {
+		if (Core::App().settings().hideMediaMetadata()) {
+			return {};
+		}
 		if (const auto document = media->document()) {
 			const auto percent = TransferProgressPercent(item);
 			if (document->uploading()) {
@@ -1624,7 +1665,9 @@ QString MediaItemAccessibilityName(
 				if (!title.isEmpty()) {
 					mediaParts.push_back(title);
 				}
-			} else if (!document->filename().isEmpty()) {
+			} else if (!document->filename().isEmpty()
+				&& !(Core::App().settings().hideMediaMetadata()
+					&& (document->isVideoFile() || document->isImage()))) {
 				mediaParts.push_back(document->filename());
 			}
 			if (const auto duration = document->duration(); duration > 0) {

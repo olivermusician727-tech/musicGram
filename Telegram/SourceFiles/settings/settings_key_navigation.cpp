@@ -112,13 +112,17 @@ bool KeyNavigation::handle(not_null<QKeyEvent*> e) {
 		|| (key == Qt::Key_Down)
 		|| (key == Qt::Key_PageUp)
 		|| (key == Qt::Key_PageDown);
+	const auto edgeKey = (key == Qt::Key_Home)
+		|| (key == Qt::Key_End);
 	const auto horizontalKey = (key == Qt::Key_Left)
 		|| (key == Qt::Key_Right);
 	const auto submitKey = (key == Qt::Key_Return)
 		|| (key == Qt::Key_Enter)
 		|| (key == Qt::Key_Space);
-	if ((modifiers != Qt::NoModifier)
-		|| (!navigationKey && !horizontalKey && !submitKey)) {
+	const auto validModifiers = (modifiers == Qt::NoModifier)
+		|| (edgeKey && modifiers == Qt::ControlModifier);
+	if (!validModifiers
+		|| (!navigationKey && !edgeKey && !horizontalKey && !submitKey)) {
 		return false;
 	}
 	const auto entries = list();
@@ -256,6 +260,10 @@ bool KeyNavigation::handle(not_null<QKeyEvent*> e) {
 			? kPageSkip
 			: -kPageSkip;
 		select(entries, bandStart(std::clamp(base + delta, 0, count - 1)));
+	} else if (key == Qt::Key_Home) {
+		select(entries, 0);
+	} else if (key == Qt::Key_End) {
+		select(entries, bandStart(count - 1));
 	}
 	return true;
 }

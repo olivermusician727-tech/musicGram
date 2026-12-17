@@ -4933,6 +4933,7 @@ RowDescriptor Widget::resolveChatPrevious(RowDescriptor from) const {
 void Widget::keyPressEvent(QKeyEvent *e) {
 	if (e->key() == Qt::Key_Escape) {
 		escape();
+		e->accept();
 		//if (_openedForum) {
 		//	controller()->closeForum();
 		//} else if (_openedFolder) {
@@ -4946,21 +4947,26 @@ void Widget::keyPressEvent(QKeyEvent *e) {
 		&& !_searchState.inChat
 		&& _searchState.query.isEmpty()) {
 		escape();
+		e->accept();
 	} else if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
 		submit();
+		e->accept();
 	} else if (suggestionsCoverList()
 		&& (e->key() == Qt::Key_Down
 			|| e->key() == Qt::Key_Up
 			|| e->key() == Qt::Key_Left
 			|| e->key() == Qt::Key_Right)) {
 		_suggestions->selectJump(Qt::Key(e->key()));
+		e->accept();
 	} else if (suggestionsCoverList()
 		&& (e->key() == Qt::Key_PageDown
 			|| e->key() == Qt::Key_PageUp)) {
 		_suggestions->selectJump(
 			(e->key() == Qt::Key_PageDown) ? Qt::Key_Down : Qt::Key_Up,
 			_scroll->height());
+		e->accept();
 	} else if (_inner->processKeyDispatch(e)) {
+		e->accept();
 	} else if (redirectKeyToSearch(e)) {
 		// This delay in search focus processing allows us not to create
 		// _suggestions in case the event inserts some non-whitespace search
@@ -4972,6 +4978,7 @@ void Widget::keyPressEvent(QKeyEvent *e) {
 		}
 		_postponeProcessSearchFocusChange = false;
 		processSearchFocusChange();
+		e->accept();
 	} else {
 		e->ignore();
 	}

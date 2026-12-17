@@ -418,7 +418,8 @@ QByteArray Settings::serialize() const {
 		+ Serialize::stringSize(translateToCode)
 		+ sizeof(qint32) // _sendSilentByDefault
 		+ sizeof(qint32) // _inlineTranscribeButton
-		+ sizeof(qint32); // _groupedMediaIndividual
+		+ sizeof(qint32) // _groupedMediaIndividual
+		+ sizeof(qint32); // _hideMediaMetadata
 
 	auto result = QByteArray();
 	result.reserve(size);
@@ -608,7 +609,8 @@ QByteArray Settings::serialize() const {
 			<< translateToCode
 			<< qint32(_sendSilentByDefault ? 1 : 0)
 			<< qint32(_inlineTranscribeButton.current() ? 1 : 0)
-			<< qint32(_groupedMediaIndividual.current() ? 1 : 0);
+			<< qint32(_groupedMediaIndividual.current() ? 1 : 0)
+			<< qint32(_hideMediaMetadata.current() ? 1 : 0);
 	}
 
 	Ensures(result.size() == size);
@@ -756,6 +758,7 @@ void Settings::addFromSerialized(
 	auto sendSilentByDefault = qint32(0);
 	auto inlineTranscribeButton = qint32(1);
 	auto groupedMediaIndividual = qint32(1);
+	auto hideMediaMetadata = qint32(0);
 	qint32 languageCodesFormat = 0;
 	QStringList skipTranslationLanguageCodes;
 	QString translateToCode;
@@ -1203,6 +1206,10 @@ void Settings::addFromSerialized(
 			&& !tailStream.atEnd()) {
 			tailStream >> groupedMediaIndividual;
 		}
+		if (languageCodesFormat == kLanguageCodesFormat
+			&& !tailStream.atEnd()) {
+			tailStream >> hideMediaMetadata;
+		}
 	}
 	if (stream.status() != QDataStream::Ok) {
 		LOG(("App Error: "
@@ -1519,6 +1526,7 @@ void Settings::addFromSerialized(
 	_sendSilentByDefault = (sendSilentByDefault == 1);
 	_inlineTranscribeButton = (inlineTranscribeButton != 0);
 	_groupedMediaIndividual = (groupedMediaIndividual != 0);
+	_hideMediaMetadata = (hideMediaMetadata != 0);
 }
 
 void Settings::clearPref(std::string_view key) {

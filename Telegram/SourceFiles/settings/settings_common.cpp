@@ -413,7 +413,9 @@ bool AbstractSection::handleNavigationKey(not_null<QKeyEvent*> e) {
 }
 
 void AbstractSection::keyPressEvent(QKeyEvent *e) {
-	if (!handleNavigationKey(e)) {
+	if (handleNavigationKey(e)) {
+		e->accept();
+	} else {
 		RpWidget::keyPressEvent(e);
 	}
 }

@@ -109,6 +109,9 @@ public:
 	QString transcribeButtonText() const override;
 	QRect transcribeButtonGeometry() const override;
 	QString transcribedText() const override;
+	bool isMediaLoaded() const override {
+		return dataLoaded();
+	}
 
 protected:
 	float64 dataProgress() const override;

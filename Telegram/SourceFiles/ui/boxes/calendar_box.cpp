@@ -1587,21 +1587,26 @@ void CalendarBox::keyPressEvent(QKeyEvent *e) {
 	if (e->key() == Qt::Key_Escape) {
 		if (_context->selectionMode()) {
 			_context->toggleSelectionMode(false);
+			e->accept();
 		} else {
 			e->ignore();
 		}
 	} else if (e->key() == Qt::Key_Home) {
 		jump(_previous.data());
+		e->accept();
 	} else if (e->key() == Qt::Key_End) {
 		jump(_next.data());
+		e->accept();
 	} else if (e->key() == Qt::Key_Left
 		|| e->key() == Qt::Key_Up
 		|| e->key() == Qt::Key_PageUp) {
 		goPreviousMonth();
+		e->accept();
 	} else if (e->key() == Qt::Key_Right
 		|| e->key() == Qt::Key_Down
 		|| e->key() == Qt::Key_PageDown) {
 		goNextMonth();
+		e->accept();
 	}
 }
 

@@ -1278,7 +1278,8 @@ void SendFilesBox::refreshButtons() {
 			_sendMenuDetails,
 			_sendMenuCallback,
 			&_st.tabbed.menu,
-			&_st.tabbed.icons);
+			&_st.tabbed.icons,
+			_caption ? _caption->rawTextEdit().get() : nullptr);
 	}
 	addButton(tr::lng_cancel(), [=] {
 		requestToTakeTextWithTags();

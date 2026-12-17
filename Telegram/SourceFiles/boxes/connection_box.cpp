@@ -1330,6 +1330,7 @@ ProxiesBox::ProxiesBox(
 void ProxiesBox::keyPressEvent(QKeyEvent *e) {
 	if (e->key() == Qt::Key_Escape && _selecting) {
 		clearChosen();
+		e->accept();
 	} else if (e->key() == Qt::Key_Copy
 		|| (e->key() == Qt::Key_C && e->modifiers() == Qt::ControlModifier)) {
 		if (_selecting) {
@@ -1337,9 +1338,11 @@ void ProxiesBox::keyPressEvent(QKeyEvent *e) {
 		} else {
 			_controller->shareItems();
 		}
+		e->accept();
 	} else if (e->key() == Qt::Key_Paste
 		|| (e->key() == Qt::Key_V && e->modifiers() == Qt::ControlModifier)) {
 		AddProxyFromClipboard(_controller, uiShow());
+		e->accept();
 	} else {
 		BoxContent::keyPressEvent(e);
 	}
@@ -1701,38 +1704,65 @@ void ProxiesBox::setupButtons(int id, not_null<ProxyRow*> button) {
 	}, button->lifetime());
 
 	base::install_event_filter(button, [=](not_null<QEvent*> e) {
-		if (e->type() != QEvent::KeyPress) {
+		const auto type = e->type();
+		if (type != QEvent::KeyPress
+			&& type != QEvent::KeyRelease
+			&& type != QEvent::ShortcutOverride) {
 			return base::EventFilterResult::Continue;
 		}
 		const auto k = static_cast<QKeyEvent*>(e.get());
 		const auto key = k->key();
-		if (key == Qt::Key_Up || key == Qt::Key_Down) {
-			const auto step = (key == Qt::Key_Down) ? 1 : -1;
+		if (key == Qt::Key_Up
+			|| key == Qt::Key_Down
+			|| key == Qt::Key_Home
+			|| key == Qt::Key_End
+			|| key == Qt::Key_PageUp
+			|| key == Qt::Key_PageDown) {
+			k->accept();
+			if (type != QEvent::KeyPress) {
+				return base::EventFilterResult::Cancel;
+			}
 			const auto wrap = _wrap.data();
 			if (wrap) {
+				auto rows = std::vector<ProxyRow*>();
 				auto current = -1;
 				for (auto i = 0, count = wrap->count(); i != count; ++i) {
-					if (wrap->widgetAt(i) == button) {
-						current = i;
-						break;
+					if (const auto row = dynamic_cast<ProxyRow*>(
+							wrap->widgetAt(i).get())) {
+						if (row == button) {
+							current = int(rows.size());
+						}
+						rows.push_back(row);
 					}
 				}
-				if (current >= 0) {
-					for (auto idx = current + step;
-						idx >= 0 && idx < wrap->count();
-						idx += step) {
-						if (const auto target = dynamic_cast<ProxyRow*>(
-								wrap->widgetAt(idx).get())) {
-							target->setFocus(Qt::OtherFocusReason);
-							scrollToWidget(target);
-							return base::EventFilterResult::Cancel;
-						}
+				if (!rows.empty() && current >= 0) {
+					auto next = current;
+					if (key == Qt::Key_Up) {
+						next = std::max(0, current - 1);
+					} else if (key == Qt::Key_Down) {
+						next = std::min(int(rows.size()) - 1, current + 1);
+					} else if (key == Qt::Key_PageUp) {
+						next = std::max(0, current - 5);
+					} else if (key == Qt::Key_PageDown) {
+						next = std::min(int(rows.size()) - 1, current + 5);
+					} else if (key == Qt::Key_Home) {
+						next = 0;
+					} else if (key == Qt::Key_End) {
+						next = int(rows.size()) - 1;
+					}
+					if (next != current) {
+						rows[next]->setFocus(Qt::OtherFocusReason);
+						scrollToWidget(rows[next]);
 					}
 				}
 			}
+			return base::EventFilterResult::Cancel;
 		} else if ((key == Qt::Key_Delete || key == Qt::Key_Backspace)
-			&& !button->deleted()
-			&& !k->isAutoRepeat()) {
+			&& !button->deleted()) {
+			k->accept();
+			if (type != QEvent::KeyPress || k->isAutoRepeat()) {
+				return base::EventFilterResult::Cancel;
+			}
 			const auto wrap = _wrap.data();
 			if (wrap) {
 				auto current = -1;

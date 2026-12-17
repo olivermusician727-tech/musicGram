@@ -7140,14 +7140,19 @@ bool InnerWidget::processKeyDispatch(QKeyEvent *e) {
 	if (changed) {
 		announceSelectedFocus();
 	}
+	e->accept();
 	return true;
 }
 
 void InnerWidget::keyPressEvent(QKeyEvent *e) {
 	if (processKeyDispatch(e)) {
+		e->accept();
 		return;
-	} else if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
+	} else if (e->key() == Qt::Key_Return
+		|| e->key() == Qt::Key_Enter
+		|| (e->key() == Qt::Key_Space && Ui::ScreenReaderModeActive())) {
 		chooseRow();
+		e->accept();
 		return;
 	}
 	// Leave unhandled keys (e.g. typed characters) for the parent

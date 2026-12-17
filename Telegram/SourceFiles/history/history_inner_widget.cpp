@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_stickers_creator.h"
 #include "api/api_suggest_post.h"
 #include "api/api_toggling_media.h"
+#include "api/api_transcribes.h"
 #include "api/api_views.h"
 #include "api/api_who_reacted.h"
 #include "apiwrap.h"
@@ -452,10 +453,76 @@ HistoryInner::HistoryInner(
 	setAccessibleName(tr::lng_sr_message_list(tr::now));
 	rpl::merge(
 		Core::App().settings().groupedMediaIndividualValue() | rpl::to_empty,
-		Core::App().settings().inlineTranscribeButtonValue() | rpl::to_empty
+		Core::App().settings().inlineTranscribeButtonValue() | rpl::to_empty,
+		Core::App().settings().hideMediaMetadataValue() | rpl::to_empty
 	) | rpl::on_next([=] {
 		invalidateAccessibleElements();
 		update();
+	}, lifetime());
+
+	session().downloaderTaskFinished(
+	) | rpl::on_next([=] {
+		if (!Ui::ScreenReaderModeActive()) {
+			return;
+		}
+		_activeInteractiveView = nullptr;
+		_activeInteractiveItem = nullptr;
+		const auto &rows = accessibleRows();
+		using Kind = HistoryView::AccessibleHistoryRow::Kind;
+		for (auto row = 0, n = int(rows.size()); row != n; ++row) {
+			if (rows[row].kind != Kind::Message
+				&& rows[row].kind != Kind::GroupPart) {
+				continue;
+			}
+			const auto media = rows[row].item->media();
+			if (!media || (!media->document() && !media->photo())) {
+				continue;
+			}
+			const auto top = itemTop(rows[row].view);
+			const auto visible = (top >= 0)
+				&& (top + rows[row].view->height() > _visibleAreaTop)
+				&& (top < _visibleAreaBottom);
+			if (visible || row == _accessibilityFocusedIndex) {
+				accessibilityChildNameChanged(row);
+			}
+		}
+	}, lifetime());
+
+	session().api().transcribes().updates(
+	) | rpl::on_next([=](FullMsgId itemId) {
+		if (!Ui::ScreenReaderModeActive()) {
+			return;
+		}
+		_activeInteractiveView = nullptr;
+		_activeInteractiveItem = nullptr;
+		const auto &rows = accessibleRows();
+		using Kind = HistoryView::AccessibleHistoryRow::Kind;
+		for (auto row = 0, n = int(rows.size()); row != n; ++row) {
+			if ((rows[row].kind == Kind::Message
+					|| rows[row].kind == Kind::GroupPart)
+				&& rows[row].item->fullId() == itemId) {
+				accessibilityChildNameChanged(row);
+				const auto &subItems = computeInteractiveSubItems(row);
+				const auto cols = int(computeActiveColumns(row).size());
+				for (auto s = 0; s != int(subItems.size()); ++s) {
+					if (subItems[s].kind
+						== HistoryView::InteractiveSubItem::Kind::Transcribe) {
+						if (const auto iface
+							= QAccessible::queryAccessibleInterface(this)) {
+							if (const auto rowIface = iface->child(row)) {
+								if (const auto subIface
+									= rowIface->child(cols + s)) {
+									QAccessibleEvent ev(
+										subIface,
+										QAccessible::NameChanged);
+									QAccessible::updateAccessibility(&ev);
+								}
+							}
+						}
+					}
+				}
+			}
+		}
 	}, lifetime());
 	Core::App().inAppKeyPressed(
 	) | rpl::on_next([=] {
@@ -1896,7 +1963,19 @@ void HistoryInner::paintEvent(QPaintEvent *e) {
 }
 
 bool HistoryInner::eventHook(QEvent *e) {
-	if (e->type() == QEvent::TouchBegin
+	if (e->type() == QEvent::ShortcutOverride
+		&& Ui::ScreenReaderModeActive()
+		&& _accessibilityFocusedItem) {
+		const auto k = static_cast<QKeyEvent*>(e);
+		const auto modifiers = k->modifiers()
+			& ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
+		if (k->key() == Qt::Key_R
+			&& (modifiers == Qt::AltModifier
+				|| modifiers == (Qt::AltModifier | Qt::ShiftModifier))) {
+			k->accept();
+			return true;
+		}
+	} else if (e->type() == QEvent::TouchBegin
 		|| e->type() == QEvent::TouchUpdate
 		|| e->type() == QEvent::TouchEnd
 		|| e->type() == QEvent::TouchCancel) {
@@ -4402,13 +4481,16 @@ void HistoryInner::keyPressEvent(QKeyEvent *e) {
 		}
 		const auto shiftRange = (modifiers == Qt::ShiftModifier)
 			&& (e->key() == Qt::Key_Up || e->key() == Qt::Key_Down);
+		const auto edgeKey = plainKey || (modifiers == Qt::ControlModifier);
 		auto newIndex = _accessibilityFocusedIndex;
+		auto handledNav = false;
 		switch (e->key()) {
 		case Qt::Key_Down:
 			if (plainKey || shiftRange) {
 				newIndex = std::min(
 					(newIndex < 0) ? (count - 1) : (newIndex + 1),
 					count - 1);
+				handledNav = true;
 			}
 			break;
 		case Qt::Key_Up:
@@ -4416,88 +4498,108 @@ void HistoryInner::keyPressEvent(QKeyEvent *e) {
 				newIndex = std::max(
 					(newIndex < 0) ? (count - 1) : (newIndex - 1),
 					0);
+				handledNav = true;
 			}
 			break;
 		case Qt::Key_PageDown: {
 			if (plainKey) {
-				const auto pageHeight = _visibleAreaBottom
-					- _visibleAreaTop;
-				auto remaining = pageHeight;
-				while (newIndex + 1 < count && remaining > 0) {
-					++newIndex;
-					const auto rect = accessibilityChildRect(
-						newIndex);
-					remaining -= rect.height();
+				if (newIndex < 0) {
+					newIndex = count - 1;
+				} else {
+					const auto pageHeight = _visibleAreaBottom
+						- _visibleAreaTop;
+					auto remaining = pageHeight;
+					while (newIndex + 1 < count && remaining > 0) {
+						++newIndex;
+						const auto rect = accessibilityChildRect(newIndex);
+						remaining -= rect.height();
+					}
 				}
+				handledNav = true;
 			}
 			break;
 		}
 		case Qt::Key_PageUp: {
 			if (plainKey) {
-				const auto pageHeight = _visibleAreaBottom
-					- _visibleAreaTop;
-				auto remaining = pageHeight;
-				while (newIndex - 1 >= 0 && remaining > 0) {
-					--newIndex;
-					const auto rect = accessibilityChildRect(
-						newIndex);
-					remaining -= rect.height();
+				if (newIndex < 0) {
+					newIndex = count - 1;
+				} else {
+					const auto pageHeight = _visibleAreaBottom
+						- _visibleAreaTop;
+					auto remaining = pageHeight;
+					while (newIndex - 1 >= 0 && remaining > 0) {
+						--newIndex;
+						const auto rect = accessibilityChildRect(newIndex);
+						remaining -= rect.height();
+					}
 				}
+				handledNav = true;
 			}
 			break;
 		}
 		case Qt::Key_Home:
-			if (plainKey) {
+			if (edgeKey) {
 				newIndex = 0;
+				handledNav = true;
 			}
 			break;
 		case Qt::Key_End:
-			if (plainKey) {
+			if (edgeKey) {
 				newIndex = count - 1;
+				handledNav = true;
 			}
 			break;
 		default:
 			break;
 		}
-		if (newIndex != _accessibilityFocusedIndex
-			&& newIndex >= 0
-			&& newIndex < count) {
-			const auto targetRow = accessibleRowAt(newIndex);
-			const auto item = (targetRow
-				&& (targetRow->kind == HistoryView::AccessibleHistoryRow::Kind::Message
-					|| targetRow->kind == HistoryView::AccessibleHistoryRow::Kind::GroupPart))
-				? targetRow->item.get()
-				: nullptr;
-			if (shiftRange) {
-				extendAccessibilitySelection(
-					_accessibilityFocusedIndex,
-					newIndex);
-			} else {
-				_accessibilitySelectionAnchor = nullptr;
-			}
-			setAccessibilityFocusedItem(newIndex, item);
+		if (handledNav) {
+			if (newIndex != _accessibilityFocusedIndex
+				&& newIndex >= 0
+				&& newIndex < count) {
+				const auto targetRow = accessibleRowAt(newIndex);
+				const auto item = (targetRow
+					&& (targetRow->kind == HistoryView::AccessibleHistoryRow::Kind::Message
+						|| targetRow->kind == HistoryView::AccessibleHistoryRow::Kind::GroupPart))
+					? targetRow->item.get()
+					: nullptr;
+				if (shiftRange) {
+					extendAccessibilitySelection(
+						_accessibilityFocusedIndex,
+						newIndex);
+				} else {
+					_accessibilitySelectionAnchor = nullptr;
+				}
+				setAccessibilityFocusedItem(newIndex, item);
 
-			const auto rect = accessibilityChildRect(newIndex);
-			if (!rect.isEmpty()) {
-				if (rect.top() < _visibleAreaTop) {
-					_scroll->scrollToY(rect.top());
-				} else if (rect.bottom() > _visibleAreaBottom) {
-					_scroll->scrollToY(
-						rect.bottom()
-							- (_visibleAreaBottom
-								- _visibleAreaTop));
+				const auto rect = accessibilityChildRect(newIndex);
+				if (!rect.isEmpty()) {
+					if (rect.top() < _visibleAreaTop) {
+						_scroll->scrollToY(rect.top());
+					} else if (rect.bottom() > _visibleAreaBottom) {
+						_scroll->scrollToY(
+							rect.bottom()
+								- (_visibleAreaBottom
+									- _visibleAreaTop));
+					}
+				}
+
+				if (_widget->markingMessagesRead() && item) {
+					session().data().histories().readInboxTill(item);
+				}
+			} else if (_accessibilityFocusedIndex >= 0) {
+				const auto rect = accessibilityChildRect(
+					_accessibilityFocusedIndex);
+				if (!rect.isEmpty()) {
+					if (rect.top() < _visibleAreaTop) {
+						_scroll->scrollToY(rect.top());
+					} else if (rect.bottom() > _visibleAreaBottom) {
+						_scroll->scrollToY(
+							rect.bottom()
+								- (_visibleAreaBottom
+									- _visibleAreaTop));
+					}
 				}
 			}
-
-			if (_widget->markingMessagesRead() && item) {
-				session().data().histories().readInboxTill(item);
-			}
-
-			e->accept();
-			return;
-		}
-
-		if (shiftRange) {
 			e->accept();
 			return;
 		}
@@ -4516,16 +4618,10 @@ void HistoryInner::keyPressEvent(QKeyEvent *e) {
 					toggleMessageSelection();
 					e->accept();
 					return;
-				} else if (e->key() == Qt::Key_Space) {
-					playPauseFocusedMedia();
-					e->accept();
-					return;
-				} else if (const auto row = accessibleRowAt(_accessibilityFocusedIndex);
-					row && row->kind == HistoryView::AccessibleHistoryRow::Kind::GroupPart) {
-					playPauseFocusedMedia();
-					e->accept();
-					return;
 				}
+				playPauseFocusedMedia();
+				e->accept();
+				return;
 			}
 		}
 	}
@@ -6472,15 +6568,14 @@ void HistoryInner::playPauseFocusedMedia() {
 	}
 	if (const auto media = item->media()) {
 		if (const auto document = media->document()) {
-			if (document->isVoiceMessage()
-				|| document->isSong()
-				|| document->isAudioFile()
-				|| document->isVideoMessage()) {
+			if (!document->sticker()) {
 				// Go the same way as a mouse click on the media, so that
 				// the playlist gets the same context (e.g. is not scoped
 				// to a single topic when the whole forum is shown).
 				elementOpenDocument(document, item->fullId(), false);
 			}
+		} else if (const auto photo = media->photo()) {
+			elementOpenPhoto(photo, item->fullId());
 		}
 	}
 }
@@ -7305,6 +7400,14 @@ void HistoryInner::activateInteractiveSubItem(int row, int subIndex) {
 		_activeInteractiveItem = nullptr;
 		accessibilityChildNameChanged(row);
 		const auto cols = int(computeActiveColumns(row).size());
+		if (const auto iface = QAccessible::queryAccessibleInterface(this)) {
+			if (const auto rowIface = iface->child(row)) {
+				if (const auto subIface = rowIface->child(cols + subIndex)) {
+					QAccessibleEvent ev(subIface, QAccessible::NameChanged);
+					QAccessible::updateAccessibility(&ev);
+				}
+			}
+		}
 		accessibilityChildSubItemFocused(row, cols + subIndex);
 	}
 	if (jumpTargetId) {

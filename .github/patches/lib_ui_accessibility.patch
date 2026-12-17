@@ -1,8 +1,19 @@
 diff --git a/ui/abstract_button.cpp b/ui/abstract_button.cpp
-index f9bf829..99c7407 100644
+index f9bf829..738f4aa 100644
 --- a/ui/abstract_button.cpp
 +++ b/ui/abstract_button.cpp
-@@ -106,7 +106,6 @@ void AbstractButton::keyReleaseEvent(QKeyEvent *e) {
+@@ -97,6 +97,10 @@ void AbstractButton::keyPressEvent(QKeyEvent *e) {
+ 			e->modifiers(),
+ 			Qt::LeftButton);
+ 		e->accept();
++	} else if (e->key() == Qt::Key_Space
++		|| e->key() == Qt::Key_Return
++		|| e->key() == Qt::Key_Enter) {
++		e->accept();
+ 	} else {
+ 		RpWidget::keyPressEvent(e);
+ 	}
+@@ -106,7 +110,6 @@ void AbstractButton::keyReleaseEvent(QKeyEvent *e) {
  	if (isSubmitEvent(e)) {
  		e->accept();
  		if (isDown()) {
@@ -10,7 +21,7 @@ index f9bf829..99c7407 100644
  			const auto weak = base::make_weak(this);
  			setDown(
  				false,
-@@ -114,7 +113,7 @@ void AbstractButton::keyReleaseEvent(QKeyEvent *e) {
+@@ -114,10 +117,14 @@ void AbstractButton::keyReleaseEvent(QKeyEvent *e) {
  				e->modifiers(),
  				Qt::LeftButton);
  
@@ -19,7 +30,14 @@ index f9bf829..99c7407 100644
  				clicked(e->modifiers(), Qt::LeftButton);
  			}
  		}
-@@ -215,9 +214,11 @@ void AbstractButton::setDisabled(bool disabled) {
++	} else if (e->key() == Qt::Key_Space
++		|| e->key() == Qt::Key_Return
++		|| e->key() == Qt::Key_Enter) {
++		e->accept();
+ 	} else {
+ 		RpWidget::keyReleaseEvent(e);
+ 	}
+@@ -215,9 +222,11 @@ void AbstractButton::setDisabled(bool disabled) {
  	if (disabled && !(_state & StateFlag::Disabled)) {
  		_state |= StateFlag::Disabled;
  		onStateChanged(was, StateChangeSource::ByUser);
@@ -31,7 +49,7 @@ index f9bf829..99c7407 100644
  	}
  }
  
-@@ -228,7 +229,7 @@ void AbstractButton::clearState() {
+@@ -228,11 +237,12 @@ void AbstractButton::clearState() {
  }
  
  AccessibilityState AbstractButton::accessibilityState() const {
@@ -40,6 +58,12 @@ index f9bf829..99c7407 100644
  }
  
  void AbstractButton::accessibilityDoAction(const QString &name) {
+-	if (name == QAccessibleActionInterface::pressAction()) {
++	if (name == QAccessibleActionInterface::pressAction()
++		|| name == QAccessibleActionInterface::toggleAction()) {
+ 		if (!isDisabled()) {
+ 			clicked(Qt::NoModifier, Qt::LeftButton);
+ 		}
 diff --git a/ui/accessible/ui_accessible_item.cpp b/ui/accessible/ui_accessible_item.cpp
 index b14289f..a5e6dcf 100644
 --- a/ui/accessible/ui_accessible_item.cpp
@@ -809,10 +833,10 @@ index 7a877d5..478f286 100644
  	bool _childrenPaintRestoreScheduled : 1 = false;
  	bool _adaptive : 1 = false;
 diff --git a/ui/widgets/buttons.cpp b/ui/widgets/buttons.cpp
-index efd3151..b2d4be9 100644
+index efd3151..6f6ccbe 100644
 --- a/ui/widgets/buttons.cpp
 +++ b/ui/widgets/buttons.cpp
-@@ -932,10 +932,12 @@ bool SettingsButton::toggled() const {
+@@ -932,10 +932,31 @@ bool SettingsButton::toggled() const {
  }
  
  AccessibilityState SettingsButton::accessibilityState() const {
@@ -822,14 +846,33 @@ index efd3151..b2d4be9 100644
 +	if (_toggle) {
 +		result.checkable = true;
 +		result.checked = _toggle->checked();
++	}
++	return result;
++}
++
++QStringList SettingsButton::accessibilityActionNames() {
++	if (_toggle) {
++		return {
++			QAccessibleActionInterface::pressAction(),
++			QAccessibleActionInterface::toggleAction(),
++		};
++	}
++	return { QAccessibleActionInterface::pressAction() };
++}
++
++void SettingsButton::accessibilityDoAction(const QString &name) {
++	if (name == QAccessibleActionInterface::pressAction()
++		|| (_toggle && name == QAccessibleActionInterface::toggleAction())) {
++		if (!isDisabled()) {
++			clicked(Qt::NoModifier, Qt::LeftButton);
++		}
  	}
 -	return { .checkable = true, .checked = _toggle->checked() };
-+	return result;
  }
  
  void SettingsButton::setToggleLocked(bool locked) {
 diff --git a/ui/widgets/buttons.h b/ui/widgets/buttons.h
-index 1b65178..e87bc49 100644
+index 1b65178..f7bd251 100644
 --- a/ui/widgets/buttons.h
 +++ b/ui/widgets/buttons.h
 @@ -150,7 +150,8 @@ public:
@@ -842,7 +885,7 @@ index 1b65178..e87bc49 100644
  	}
  
  	[[nodiscard]] const style::RoundButton &st() const {
-@@ -316,13 +317,18 @@ public:
+@@ -316,14 +317,15 @@ public:
  	~SettingsButton();
  
  	QString accessibilityName() override {
@@ -851,35 +894,127 @@ index 1b65178..e87bc49 100644
 +		return text.isEmpty() ? RippleButton::accessibilityName() : text;
  	}
  	AccessibilityState accessibilityState() const override;
- #if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0) || defined(QT_ACCESSIBLE_SWITCH_ROLE)
+-#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0) || defined(QT_ACCESSIBLE_SWITCH_ROLE)
  	QAccessible::Role accessibilityRole() override {
- 		return _toggle ? QAccessible::Role::Switch : QAccessible::Role::Button;
- 	}
-+#else
-+	QAccessible::Role accessibilityRole() override {
+-		return _toggle ? QAccessible::Role::Switch : QAccessible::Role::Button;
 +		return _toggle ? QAccessible::Role::CheckBox : QAccessible::Role::Button;
-+	}
- #endif
+ 	}
+-#endif
++	QStringList accessibilityActionNames() override;
++	void accessibilityDoAction(const QString &name) override;
  
  	SettingsButton *toggleOn(
+ 		rpl::producer<bool> &&toggled,
 diff --git a/ui/widgets/checkbox.cpp b/ui/widgets/checkbox.cpp
-index 6055f02..ffa8476 100644
+index 6055f02..7266b9a 100644
 --- a/ui/widgets/checkbox.cpp
 +++ b/ui/widgets/checkbox.cpp
-@@ -1119,6 +1119,8 @@ void Radiobutton::keyPressEvent(QKeyEvent *e) {
+@@ -1045,7 +1045,7 @@ void Radiobutton::trackScreenReaderState() {
+ 		}
+ 		for (const auto &button : _group->_buttons) {
+ 			if (button->_value == value) {
+-				return Qt::NoFocus;
++				return Qt::ClickFocus;
+ 			}
+ 		}
+ 		return Qt::StrongFocus;
+@@ -1062,6 +1062,7 @@ void Radiobutton::handleNewGroupValue(int value) {
+ 		checkbox()->setChecked(
+ 			checked,
+ 			Ui::Checkbox::NotifyAboutChange::DontNotify);
++		checkbox()->accessibilityStateChanged({ .selected = true });
+ 	}
+ }
+ 
+@@ -1119,6 +1120,9 @@ void Radiobutton::keyPressEvent(QKeyEvent *e) {
  		if (const auto strong = weak.get()) {
  			strong->setFocus(Qt::OtherFocusReason);
  		}
++		e->accept();
 +	} else {
 +		e->ignore();
  	}
  }
  
+@@ -1127,11 +1131,33 @@ Radiobutton::~Radiobutton() {
+ }
+ 
+ AccessibilityState Checkbox::accessibilityState() const {
+-	return { .checkable = true, .checked = checked() };
++	return {
++		.checkable = true,
++		.checked = checked(),
++		.disabled = isDisabled(),
++	};
++}
++
++QStringList Checkbox::accessibilityActionNames() {
++	return {
++		QAccessibleActionInterface::pressAction(),
++		QAccessibleActionInterface::toggleAction(),
++	};
++}
++
++AccessibilityState Radiobutton::accessibilityState() const {
++	return {
++		.checkable = true,
++		.checked = checkbox()->checked(),
++		.disabled = isDisabled(),
++		.selectable = true,
++		.selected = checkbox()->checked(),
++	};
+ }
+ 
+ void Checkbox::accessibilityDoAction(const QString &name) {
+-	if (name == QAccessibleActionInterface::pressAction()) {
++	if (name == QAccessibleActionInterface::pressAction()
++		|| name == QAccessibleActionInterface::toggleAction()) {
+ 		if (!isDisabled()) {
+ 			handlePress();
+ 		}
+@@ -1146,13 +1172,16 @@ bool Checkbox::isSubmitEvent(not_null<QKeyEvent*> e) const {
+ }
+ 
+ void Checkbox::keyPressEvent(QKeyEvent *e) {
+-	if (!isSubmitEvent(e)) {
++	if (isSubmitEvent(e)) {
++		e->accept();
++	} else {
+ 		RippleButton::keyPressEvent(e);
+ 	}
+ }
+ 
+ void Checkbox::keyReleaseEvent(QKeyEvent *e) {
+ 	if (isSubmitEvent(e)) {
++		e->accept();
+ 		handlePress();
+ 	} else {
+ 		RippleButton::keyReleaseEvent(e);
+diff --git a/ui/widgets/checkbox.h b/ui/widgets/checkbox.h
+index 1ffaff4..93e3fea 100644
+--- a/ui/widgets/checkbox.h
++++ b/ui/widgets/checkbox.h
+@@ -211,6 +211,7 @@ public:
+ 		return _text.toString();
+ 	}
+ 	AccessibilityState accessibilityState() const override;
++	QStringList accessibilityActionNames() override;
+ 	void accessibilityDoAction(const QString &name) override;
+ 
+ 	void setText(const QString &text);
+@@ -356,6 +357,7 @@ public:
+ 	QAccessible::Role accessibilityRole() override {
+ 		return QAccessible::Role::RadioButton;
+ 	}
++	AccessibilityState accessibilityState() const override;
+ 
+ protected:
+ 	void handlePress() override;
 diff --git a/ui/widgets/fields/time_part_input.cpp b/ui/widgets/fields/time_part_input.cpp
-index 68a627c..0ee68bc 100644
+index 68a627c..26019df 100644
 --- a/ui/widgets/fields/time_part_input.cpp
 +++ b/ui/widgets/fields/time_part_input.cpp
-@@ -60,6 +60,23 @@ rpl::producer<QChar> TimePart::putNext() const {
+@@ -60,19 +60,39 @@ rpl::producer<QChar> TimePart::putNext() const {
  }
  
  void TimePart::keyPressEvent(QKeyEvent *e) {
@@ -903,6 +1038,22 @@ index 68a627c..0ee68bc 100644
  	const auto position = cursorPosition();
  	const auto selection = hasSelectedText();
  	if (!selection && !position) {
+ 		if (e->key() == Qt::Key_Backspace) {
+ 			_erasePrevious.fire({});
++			e->accept();
+ 			return;
+ 		} else if (e->key() == Qt::Key_Left) {
+ 			_jumpToPrevious.fire({});
++			e->accept();
+ 			return;
+ 		}
+ 	} else if (!selection && position == getLastText().size()) {
+ 		if (e->key() == Qt::Key_Right) {
+ 			_putNext.fire(QChar(0));
++			e->accept();
+ 			return;
+ 		}
+ 	}
 diff --git a/ui/widgets/menu/menu.cpp b/ui/widgets/menu/menu.cpp
 index 829d708..6e11623 100644
 --- a/ui/widgets/menu/menu.cpp

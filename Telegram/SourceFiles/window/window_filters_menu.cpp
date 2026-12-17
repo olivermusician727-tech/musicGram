@@ -693,13 +693,32 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 		// the Premium box for a locked folder - happens on Enter. Focusing an
 		// item (by arrow, mouse or UIA SetFocus) makes it the list's Tab-stop.
 		base::install_event_filter(raw, [=](not_null<QEvent*> event) {
-			if (event->type() == QEvent::FocusIn) {
+			const auto type = event->type();
+			if (type == QEvent::FocusIn) {
 				setListTabStop(raw);
 				return base::EventFilterResult::Continue;
-			} else if (event->type() != QEvent::KeyPress) {
+			} else if (type != QEvent::KeyPress
+				&& type != QEvent::KeyRelease
+				&& type != QEvent::ShortcutOverride) {
 				return base::EventFilterResult::Continue;
 			}
-			switch (static_cast<QKeyEvent*>(event.get())->key()) {
+			const auto keyEvent = static_cast<QKeyEvent*>(event.get());
+			const auto key = keyEvent->key();
+			const auto handled = (key == Qt::Key_Up)
+				|| (key == Qt::Key_Down)
+				|| (key == Qt::Key_Home)
+				|| (key == Qt::Key_End)
+				|| (key == Qt::Key_Return)
+				|| (key == Qt::Key_Enter)
+				|| (key == Qt::Key_Space);
+			if (!handled) {
+				return base::EventFilterResult::Continue;
+			}
+			keyEvent->accept();
+			if (type != QEvent::KeyPress) {
+				return base::EventFilterResult::Cancel;
+			}
+			switch (key) {
 			case Qt::Key_Up: moveToFilter(-1); break;
 			case Qt::Key_Down: moveToFilter(1); break;
 			case Qt::Key_Home: moveToFilterEdge(1); break;
@@ -707,7 +726,6 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 			case Qt::Key_Return:
 			case Qt::Key_Enter:
 			case Qt::Key_Space: {
-				const auto keyEvent = static_cast<QKeyEvent*>(event.get());
 				if (!keyEvent->isAutoRepeat()) {
 					raw->clicked(keyEvent->modifiers(), Qt::LeftButton);
 					QAccessibleEvent alert(raw, QAccessible::Alert);
@@ -715,7 +733,7 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 				}
 				break;
 			}
-			default: return base::EventFilterResult::Continue;
+			default: break;
 			}
 			return base::EventFilterResult::Cancel;
 		});

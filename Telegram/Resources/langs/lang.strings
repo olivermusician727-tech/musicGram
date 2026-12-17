@@ -8995,7 +8995,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_accessibility" = "Accessibility Settings";
 "lng_settings_accessibility_voice_section" = "Voice Messages & Transcription";
 "lng_settings_accessibility_inline_transcribe" = "Show \"Transcribe to text\" button inline on voice messages";
-"lng_settings_accessibility_inline_transcribe_about" = "When disabled, Transcribe to text remains available in the message context menu.";
+"lng_settings_accessibility_inline_transcribe_about" = "When enabled, Transcribe to text appears inline on voice messages. When disabled, it appears only in the message context menu.";
+"lng_settings_accessibility_hide_media_metadata" = "Hide filename and dimensions on photos and videos";
+"lng_settings_accessibility_hide_media_metadata_about" = "When enabled, photos and videos announce only Photo or Video with caption, views, and timestamp.";
 "lng_settings_accessibility_grouped_section" = "Grouped Media & Albums";
 "lng_settings_accessibility_grouped_individual" = "Show grouped items individually in message list";
 "lng_settings_accessibility_grouped_together" = "Keep grouped posts together (navigate items with Tab)";
@@ -9019,6 +9021,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_sr_export_dates" = "Export date range";
 "lng_sr_export_size_limit" = "Size limit";
 "lng_sr_unblock" = "Unblock";
+"lng_sr_show_transcription" = "Show transcription";
+"lng_sr_transcription_hidden" = "Transcription hidden";
+"lng_sr_checked" = "Checked";
+"lng_sr_not_checked" = "Not checked";
 
 "lng_ai_compose_title" = "AI Editor";
 "lng_ai_compose_apply" = "Apply";

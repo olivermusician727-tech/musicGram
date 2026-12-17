@@ -2181,9 +2181,18 @@ QString Document::transcribeButtonText() const {
 	}
 	const auto &entry = _data->session().api().transcribes().entry(
 		_realParent);
-	return (entry.shown && !entry.result.isEmpty())
-		? tr::lng_sr_hide_transcription(tr::now)
-		: tr::lng_sr_transcribe_to_text(tr::now);
+	if (entry.shown && (entry.requestId || entry.pending)) {
+		return tr::lng_sr_transcribing(tr::now);
+	} else if (entry.shown
+		&& (!entry.result.isEmpty()
+			|| entry.toolong
+			|| entry.failed
+			|| entry.unrecognized)) {
+		return tr::lng_sr_hide_transcription(tr::now);
+	} else if (!entry.shown && !entry.result.isEmpty()) {
+		return tr::lng_sr_show_transcription(tr::now);
+	}
+	return tr::lng_sr_transcribe_to_text(tr::now);
 }
 
 QRect Document::transcribeButtonGeometry() const {

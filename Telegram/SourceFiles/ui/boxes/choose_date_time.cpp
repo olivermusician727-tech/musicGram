@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/shadow.h"
 #include "ui/widgets/time_input.h"
 #include "ui/painter.h"
+#include "ui/screen_reader_mode.h"
 #include "ui/ui_utility.h"
 
 #include "styles/style_boxes.h"
@@ -27,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 #include "styles/style_passcode_box.h"
 
+#include <QtGui/QAccessible>
 #include <QtWidgets/QTextEdit>
 
 namespace Ui {
@@ -211,19 +213,85 @@ ChooseDateTimeBoxDescriptor ChooseDateTimeBox(
 		tr::lng_sr_schedule_hour(tr::now),
 		tr::lng_sr_schedule_minute(tr::now));
 
-	state->date.value(
-	) | rpl::on_next([=](QDate date) {
-		state->day->setText(DayString(date));
-		dayEdit->setAlignment(dayAlign);
-		state->time->setFocusFast();
-	}, state->day->lifetime());
-
 	const auto minDate = [=] {
 		return base::unixtime::parse(min()).date();
 	};
 	const auto maxDate = [=] {
 		return base::unixtime::parse(max()).date();
 	};
+
+	const auto calendar
+		= content->lifetime().make_state<base::weak_qptr<CalendarBox>>();
+	const auto calendarStyle = args.style.calendarStyle;
+	const auto dynamicImageForDate = std::move(args.dynamicImageForDate);
+	const auto openCalendar = [=] {
+		if (*calendar) {
+			return;
+		}
+		*calendar = box->getDelegate()->show(
+			Box<CalendarBox>(Ui::CalendarBoxArgs{
+				.month = state->date.current(),
+				.highlighted = state->date.current(),
+				.callback = crl::guard(box, [=](
+						QDate chosen,
+						Fn<void()> close) {
+					state->date = chosen;
+					close();
+				}),
+				.minDate = minDate(),
+				.maxDate = maxDate(),
+				.stColors = *calendarStyle,
+				.dynamicImageForDate = dynamicImageForDate,
+			}));
+		(*calendar)->boxClosing(
+		) | rpl::on_next(crl::guard(state->time, [=] {
+			state->time->setFocusFast();
+		}), (*calendar)->lifetime());
+	};
+
+	state->date.value(
+	) | rpl::on_next([=](QDate date) {
+		const auto text = DayString(date);
+		const auto fullLabel = tr::lng_sr_schedule_date(tr::now)
+			+ u": "_q
+			+ text;
+		state->day->setText(text);
+		state->day->setAccessibleName(fullLabel);
+		dayEdit->setAccessibleName(fullLabel);
+		dayEdit->setAlignment(dayAlign);
+		if (!Ui::ScreenReaderModeActive() || !dayEdit->hasFocus()) {
+			state->time->setFocusFast();
+		} else {
+			QAccessibleEvent nameChanged(dayEdit, QAccessible::NameChanged);
+			QAccessible::updateAccessibility(&nameChanged);
+			QAccessibleEvent alert(dayEdit, QAccessible::Alert);
+			QAccessible::updateAccessibility(&alert);
+		}
+	}, state->day->lifetime());
+
+	base::install_event_filter(dayEdit, [=](not_null<QEvent*> event) {
+		if (event->type() == QEvent::MouseButtonPress) {
+			openCalendar();
+			return base::EventFilterResult::Cancel;
+		} else if (event->type() == QEvent::KeyPress) {
+			const auto k = static_cast<QKeyEvent*>(event.get());
+			const auto key = k->key();
+			if (key == Qt::Key_Up || key == Qt::Key_Down) {
+				const auto step = (key == Qt::Key_Up) ? 1 : -1;
+				const auto d = state->date.current().addDays(step);
+				state->date = std::clamp(d, minDate(), maxDate());
+				k->accept();
+				return base::EventFilterResult::Cancel;
+			} else if (key == Qt::Key_Return
+				|| key == Qt::Key_Enter
+				|| key == Qt::Key_Space) {
+				openCalendar();
+				k->accept();
+				return base::EventFilterResult::Cancel;
+			}
+		}
+		return base::EventFilterResult::Continue;
+	});
 
 	const auto &dayViewport = state->day->rawTextEdit()->viewport();
 	base::install_event_filter(dayViewport, [=](not_null<QEvent*> event) {
@@ -292,34 +360,12 @@ ChooseDateTimeBoxDescriptor ChooseDateTimeBox(
 			width);
 	}, content->lifetime());
 
-	const auto calendar
-		= content->lifetime().make_state<base::weak_qptr<CalendarBox>>();
-	const auto calendarStyle = args.style.calendarStyle;
-	const auto dynamicImageForDate = std::move(args.dynamicImageForDate);
 	state->day->focusedChanges(
 	) | rpl::on_next([=](bool focused) {
-		if (*calendar || !focused) {
+		if (!focused || Ui::ScreenReaderModeActive()) {
 			return;
 		}
-		*calendar = box->getDelegate()->show(
-			Box<CalendarBox>(Ui::CalendarBoxArgs{
-				.month = state->date.current(),
-				.highlighted = state->date.current(),
-				.callback = crl::guard(box, [=](
-						QDate chosen,
-						Fn<void()> close) {
-					state->date = chosen;
-					close();
-				}),
-				.minDate = minDate(),
-				.maxDate = maxDate(),
-				.stColors = *calendarStyle,
-				.dynamicImageForDate = dynamicImageForDate,
-			}));
-		(*calendar)->boxClosing(
-		) | rpl::on_next(crl::guard(state->time, [=] {
-			state->time->setFocusFast();
-		}), (*calendar)->lifetime());
+		openCalendar();
 	}, state->day->lifetime());
 
 	const auto collect = [=] {
