@@ -7137,7 +7137,11 @@ bool InnerWidget::processKeyDispatch(QKeyEvent *e) {
 		|| (_peerSearchSelected != snap.peerSearch)
 		|| (_previewSelected != snap.preview)
 		|| (_searchedSelected != snap.searched);
-	if (changed) {
+	const auto isJumpKey = (e->key() == Qt::Key_PageUp)
+		|| (e->key() == Qt::Key_PageDown)
+		|| (e->key() == Qt::Key_Home)
+		|| (e->key() == Qt::Key_End);
+	if (changed || isJumpKey) {
 		announceSelectedFocus();
 	}
 	e->accept();

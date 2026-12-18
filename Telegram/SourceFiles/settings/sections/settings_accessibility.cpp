@@ -16,14 +16,80 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/screen_reader_mode.h"
 #include "window/window_accessible_announcer.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
+
+#include <QtCore/QPointer>
+#include <QtGui/QtEvents>
 
 namespace Settings {
 namespace {
 
 using namespace Builder;
+
+class GroupedMediaRadio final : public Ui::Radioenum<bool> {
+public:
+	using Ui::Radioenum<bool>::Radioenum;
+
+	void setActivateCallback(Fn<void()> callback) {
+		_activate = std::move(callback);
+	}
+
+	Qt::FocusPolicy accessibilityFocusPolicy() override {
+		return Qt::StrongFocus;
+	}
+
+protected:
+	void handlePress() override {
+		if (_activate) {
+			_activate();
+		} else {
+			Ui::Radioenum<bool>::handlePress();
+		}
+	}
+
+	void keyPressEvent(QKeyEvent *e) override {
+		const auto key = e->key();
+		if (key == Qt::Key_Up
+			|| key == Qt::Key_Down
+			|| key == Qt::Key_Left
+			|| key == Qt::Key_Right
+			|| key == Qt::Key_PageUp
+			|| key == Qt::Key_PageDown
+			|| key == Qt::Key_Home
+			|| key == Qt::Key_End) {
+			e->ignore();
+			return;
+		}
+		if (key == Qt::Key_Space
+			|| key == Qt::Key_Return
+			|| key == Qt::Key_Enter) {
+			e->accept();
+			if (!e->isAutoRepeat()) {
+				handlePress();
+			}
+			return;
+		}
+		Ui::Radioenum<bool>::keyPressEvent(e);
+	}
+
+	void keyReleaseEvent(QKeyEvent *e) override {
+		const auto key = e->key();
+		if (key == Qt::Key_Space
+			|| key == Qt::Key_Return
+			|| key == Qt::Key_Enter) {
+			e->accept();
+			return;
+		}
+		Ui::Radioenum<bool>::keyReleaseEvent(e);
+	}
+
+private:
+	Fn<void()> _activate;
+
+};
 
 void BuildVoiceTranscriptionSection(SectionBuilder &builder) {
 	const auto settings = &Core::App().settings();
@@ -123,15 +189,51 @@ void BuildGroupedMediaSection(SectionBuilder &builder) {
 
 		const auto group = std::make_shared<Ui::RadioenumGroup<bool>>(
 			settings->groupedMediaIndividual());
+		const auto radios = std::make_shared<std::vector<QPointer<GroupedMediaRadio>>>();
+		const auto syncFocusPolicies = [=] {
+			const auto policy = Ui::ScreenReaderModeActive()
+				? Qt::StrongFocus
+				: Qt::NoFocus;
+			for (const auto &radio : *radios) {
+				if (radio && radio->focusPolicy() != policy) {
+					radio->setFocusPolicy(policy);
+				}
+			}
+		};
+		const auto activate = [=](bool value) {
+			group->setValue(value);
+			if (value != settings->groupedMediaIndividual()) {
+				settings->setGroupedMediaIndividual(value);
+				Core::App().saveSettingsDelayed();
+			}
+			for (const auto &radio : *radios) {
+				if (radio) {
+					radio->accessibilityStateChanged({
+						.checked = true,
+						.selected = true,
+					});
+				}
+			}
+			syncFocusPolicies();
+			Window::AnnounceAccessibleAlert(tr::lng_sr_checked(tr::now));
+		};
 		const auto addRadio = [&](bool value, const QString &label) {
-			inner->add(
-				object_ptr<Ui::Radioenum<bool>>(
+			const auto radio = inner->add(
+				object_ptr<GroupedMediaRadio>(
 					inner,
 					group,
 					value,
 					label,
 					st::settingsSendType),
 				st::settingsSendTypePadding);
+			radios->push_back(radio);
+			radio->setActivateCallback([=] {
+				activate(value);
+			});
+			radio->clicks(
+			) | rpl::on_next([=] {
+				activate(value);
+			}, radio->lifetime());
 		};
 
 		addRadio(
@@ -141,12 +243,16 @@ void BuildGroupedMediaSection(SectionBuilder &builder) {
 			false,
 			tr::lng_settings_accessibility_grouped_together(tr::now));
 
-		group->value() | rpl::filter([=](bool value) {
-			return (value != settings->groupedMediaIndividual());
-		}) | rpl::on_next([=](bool value) {
-			settings->setGroupedMediaIndividual(value);
-			Core::App().saveSettingsDelayed();
-			Window::AnnounceAccessibleAlert(tr::lng_sr_checked(tr::now));
+		Ui::ScreenReaderModeActiveValue(
+		) | rpl::on_next([=] {
+			syncFocusPolicies();
+		}, inner->lifetime());
+		group->value() | rpl::on_next([=](bool value) {
+			if (value != settings->groupedMediaIndividual()) {
+				settings->setGroupedMediaIndividual(value);
+				Core::App().saveSettingsDelayed();
+			}
+			syncFocusPolicies();
 		}, inner->lifetime());
 
 		return SectionBuilder::WidgetToAdd{ .widget = std::move(wrap) };

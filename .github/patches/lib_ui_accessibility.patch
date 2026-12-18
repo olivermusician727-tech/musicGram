@@ -421,6 +421,46 @@ index a7de7b4..02b590c 100644
  };
  
  } // namespace Ui::Accessible
+diff --git a/ui/layers/box_layer_widget.cpp b/ui/layers/box_layer_widget.cpp
+index eabbe57..3f4683f 100644
+--- a/ui/layers/box_layer_widget.cpp
++++ b/ui/layers/box_layer_widget.cpp
+@@ -514,6 +514,7 @@ void BoxLayerWidget::resizeEvent(QResizeEvent *e) {
+ void BoxLayerWidget::keyPressEvent(QKeyEvent *e) {
+ 	if (e->key() == Qt::Key_Escape) {
+ 		closeBox();
++		e->accept();
+ 	} else {
+ 		LayerWidget::keyPressEvent(e);
+ 	}
+diff --git a/ui/layers/layer_widget.cpp b/ui/layers/layer_widget.cpp
+index 851ef86..f93769a 100644
+--- a/ui/layers/layer_widget.cpp
++++ b/ui/layers/layer_widget.cpp
+@@ -423,8 +423,22 @@ void LayerStackWidget::setHideByBackgroundClick(bool hide) {
+ }
+ 
+ void LayerStackWidget::keyPressEvent(QKeyEvent *e) {
+-	if (e->key() == Qt::Key_Escape) {
++	const auto key = e->key();
++	if (key == Qt::Key_Escape) {
+ 		hideCurrent(anim::type::normal);
++		e->accept();
++		return;
++	}
++	if (key == Qt::Key_Up
++		|| key == Qt::Key_Down
++		|| key == Qt::Key_Left
++		|| key == Qt::Key_Right
++		|| key == Qt::Key_PageUp
++		|| key == Qt::Key_PageDown
++		|| key == Qt::Key_Home
++		|| key == Qt::Key_End) {
++		e->accept();
++		return;
+ 	}
+ }
+ 
 diff --git a/ui/rp_widget.cpp b/ui/rp_widget.cpp
 index ddff609..224c21e 100644
 --- a/ui/rp_widget.cpp

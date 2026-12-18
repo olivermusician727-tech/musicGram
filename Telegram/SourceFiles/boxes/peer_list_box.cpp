@@ -3275,21 +3275,37 @@ void PeerListContent::keyPressEvent(QKeyEvent *e) {
 		return;
 	} else if (key == Qt::Key_PageUp) {
 		selectSkipPage(height(), -1);
+		if (_selected.index.value >= 0
+			&& (hasFocus() || Ui::ScreenReaderModeActive())) {
+			accessibilityChildFocused(_selected.index.value);
+		}
 		e->accept();
 		return;
 	} else if (key == Qt::Key_PageDown) {
 		selectSkipPage(height(), 1);
+		if (_selected.index.value >= 0
+			&& (hasFocus() || Ui::ScreenReaderModeActive())) {
+			accessibilityChildFocused(_selected.index.value);
+		}
 		e->accept();
 		return;
 	} else if (key == Qt::Key_Home
 		|| (key == Qt::Key_Home && (e->modifiers() & Qt::ControlModifier))) {
 		setSelected(Selected());
 		selectSkip(1);
+		if (_selected.index.value >= 0
+			&& (hasFocus() || Ui::ScreenReaderModeActive())) {
+			accessibilityChildFocused(_selected.index.value);
+		}
 		e->accept();
 		return;
 	} else if (key == Qt::Key_End
 		|| (key == Qt::Key_End && (e->modifiers() & Qt::ControlModifier))) {
 		selectLast();
+		if (_selected.index.value >= 0
+			&& (hasFocus() || Ui::ScreenReaderModeActive())) {
+			accessibilityChildFocused(_selected.index.value);
+		}
 		e->accept();
 		return;
 	} else if (key == Qt::Key_Right || key == Qt::Key_Left) {

@@ -4500,6 +4500,10 @@ void ListWidget::keyPressEvent(QKeyEvent *e) {
 			break;
 		}
 		if (handledNav) {
+			const auto isJumpKey = (key == Qt::Key_PageDown)
+				|| (key == Qt::Key_PageUp)
+				|| (key == Qt::Key_Home)
+				|| (key == Qt::Key_End);
 			if (newIndex != _accessibilityFocusedIndex
 				&& newIndex >= 0
 				&& newIndex < count) {
@@ -4509,16 +4513,12 @@ void ListWidget::keyPressEvent(QKeyEvent *e) {
 						|| targetRow->kind == HistoryView::AccessibleHistoryRow::Kind::GroupPart))
 					? targetRow->item.get()
 					: nullptr;
-				_explicitNavigations.fire(item ? item->fullId() : FullMsgId());
-				if (shiftRange) {
-					extendAccessibilitySelection(
-						_accessibilityFocusedIndex,
-						newIndex);
-				} else {
-					_accessibilitySelectionAnchor = nullptr;
-				}
-				setAccessibilityFocusedItem(newIndex, item);
-
+				const auto targetKind = targetRow
+					? targetRow->kind
+					: HistoryView::AccessibleHistoryRow::Kind::Message;
+				const auto targetGroupPart = targetRow
+					? targetRow->groupPartIndex
+					: -1;
 				const auto rect = accessibilityChildRect(newIndex);
 				if (!rect.isEmpty()) {
 					if (rect.top() < _visibleTop) {
@@ -4529,9 +4529,42 @@ void ListWidget::keyPressEvent(QKeyEvent *e) {
 								- (_visibleBottom - _visibleTop));
 					}
 				}
-
-				if (markingMessagesRead() && item) {
-					_delegate->listMarkReadTill(item);
+				auto resolvedIndex = newIndex;
+				const auto &refreshedRows = accessibleRows();
+				const auto refreshedCount = int(refreshedRows.size());
+				if (refreshedCount > 0) {
+					if (item) {
+						for (auto i = 0; i != refreshedCount; ++i) {
+							if (refreshedRows[i].kind == targetKind
+								&& refreshedRows[i].item.get() == item
+								&& refreshedRows[i].groupPartIndex == targetGroupPart) {
+								resolvedIndex = i;
+								break;
+							}
+						}
+					}
+					resolvedIndex = std::clamp(resolvedIndex, 0, refreshedCount - 1);
+				} else {
+					resolvedIndex = -1;
+				}
+				if (resolvedIndex >= 0) {
+					_explicitNavigations.fire(item ? item->fullId() : FullMsgId());
+					if (shiftRange) {
+						extendAccessibilitySelection(
+							_accessibilityFocusedIndex,
+							resolvedIndex);
+					} else {
+						_accessibilitySelectionAnchor = nullptr;
+					}
+					const auto wasSame = (resolvedIndex == _accessibilityFocusedIndex
+						&& item == _accessibilityFocusedItem);
+					setAccessibilityFocusedItem(resolvedIndex, item);
+					if (wasSame && isJumpKey) {
+						announceAccessibilityFocus(resolvedIndex);
+					}
+					if (markingMessagesRead() && item) {
+						_delegate->listMarkReadTill(item);
+					}
 				}
 			} else if (_accessibilityFocusedIndex >= 0) {
 				const auto rect = accessibilityChildRect(
@@ -4544,6 +4577,9 @@ void ListWidget::keyPressEvent(QKeyEvent *e) {
 							rect.bottom()
 								- (_visibleBottom - _visibleTop));
 					}
+				}
+				if (isJumpKey) {
+					announceAccessibilityFocus(_accessibilityFocusedIndex);
 				}
 			}
 			e->accept();

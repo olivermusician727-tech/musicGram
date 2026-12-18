@@ -131,6 +131,67 @@ void FiltersMenu::setup() {
 	setupMainMenuIcon();
 	_menu.setIsMenuButton(true);
 	_menu.setAccessibleName(tr::lng_main_menu(tr::now));
+	base::install_event_filter(&_menu, [=](not_null<QEvent*> event) {
+		const auto type = event->type();
+		if (type != QEvent::KeyPress
+			&& type != QEvent::KeyRelease
+			&& type != QEvent::ShortcutOverride) {
+			return base::EventFilterResult::Continue;
+		}
+		const auto keyEvent = static_cast<QKeyEvent*>(event.get());
+		const auto key = keyEvent->key();
+		if (key != Qt::Key_Up
+			&& key != Qt::Key_Down
+			&& key != Qt::Key_Left
+			&& key != Qt::Key_Right
+			&& key != Qt::Key_Home
+			&& key != Qt::Key_End
+			&& key != Qt::Key_PageUp
+			&& key != Qt::Key_PageDown
+			&& key != Qt::Key_Return
+			&& key != Qt::Key_Enter
+			&& key != Qt::Key_Space) {
+			return base::EventFilterResult::Continue;
+		}
+		keyEvent->accept();
+		if (type != QEvent::KeyPress) {
+			return base::EventFilterResult::Cancel;
+		}
+		if (key == Qt::Key_Down || key == Qt::Key_PageDown) {
+			moveToFilterEdge(1);
+		} else if ((key == Qt::Key_Return
+			|| key == Qt::Key_Enter
+			|| key == Qt::Key_Space)
+			&& !keyEvent->isAutoRepeat()) {
+			_menu.clicked(keyEvent->modifiers(), Qt::LeftButton);
+		}
+		return base::EventFilterResult::Cancel;
+	});
+	base::install_event_filter(&_outer, [=](not_null<QEvent*> event) {
+		const auto type = event->type();
+		if (type != QEvent::KeyPress
+			&& type != QEvent::KeyRelease
+			&& type != QEvent::ShortcutOverride) {
+			return base::EventFilterResult::Continue;
+		}
+		const auto keyEvent = static_cast<QKeyEvent*>(event.get());
+		const auto key = keyEvent->key();
+		if (key == Qt::Key_Up
+			|| key == Qt::Key_Down
+			|| key == Qt::Key_Left
+			|| key == Qt::Key_Right
+			|| key == Qt::Key_Home
+			|| key == Qt::Key_End
+			|| key == Qt::Key_PageUp
+			|| key == Qt::Key_PageDown
+			|| key == Qt::Key_Return
+			|| key == Qt::Key_Enter
+			|| key == Qt::Key_Space) {
+			keyEvent->accept();
+			return base::EventFilterResult::Cancel;
+		}
+		return base::EventFilterResult::Continue;
+	});
 
 	_outer.setAttribute(Qt::WA_OpaquePaintEvent);
 	_outer.show();
@@ -623,6 +684,41 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 	}
 	if (id < 0) {
 		raw->setAccessibleName(tr::lng_sr_folders_setup(tr::now));
+		base::install_event_filter(raw, [=](not_null<QEvent*> event) {
+			const auto type = event->type();
+			if (type != QEvent::KeyPress
+				&& type != QEvent::KeyRelease
+				&& type != QEvent::ShortcutOverride) {
+				return base::EventFilterResult::Continue;
+			}
+			const auto keyEvent = static_cast<QKeyEvent*>(event.get());
+			const auto key = keyEvent->key();
+			if (key != Qt::Key_Up
+				&& key != Qt::Key_Down
+				&& key != Qt::Key_Left
+				&& key != Qt::Key_Right
+				&& key != Qt::Key_Home
+				&& key != Qt::Key_End
+				&& key != Qt::Key_PageUp
+				&& key != Qt::Key_PageDown
+				&& key != Qt::Key_Return
+				&& key != Qt::Key_Enter
+				&& key != Qt::Key_Space) {
+				return base::EventFilterResult::Continue;
+			}
+			keyEvent->accept();
+			if (type == QEvent::KeyPress) {
+				if (key == Qt::Key_Up || key == Qt::Key_PageUp) {
+					moveToFilterEdge(-1);
+				} else if ((key == Qt::Key_Return
+					|| key == Qt::Key_Enter
+					|| key == Qt::Key_Space)
+					&& !keyEvent->isAutoRepeat()) {
+					raw->clicked(keyEvent->modifiers(), Qt::LeftButton);
+				}
+			}
+			return base::EventFilterResult::Cancel;
+		});
 	}
 	if (id >= 0) {
 		if (locked) {
@@ -706,6 +802,10 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 			const auto key = keyEvent->key();
 			const auto handled = (key == Qt::Key_Up)
 				|| (key == Qt::Key_Down)
+				|| (key == Qt::Key_Left)
+				|| (key == Qt::Key_Right)
+				|| (key == Qt::Key_PageUp)
+				|| (key == Qt::Key_PageDown)
 				|| (key == Qt::Key_Home)
 				|| (key == Qt::Key_End)
 				|| (key == Qt::Key_Return)
@@ -721,6 +821,8 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 			switch (key) {
 			case Qt::Key_Up: moveToFilter(-1); break;
 			case Qt::Key_Down: moveToFilter(1); break;
+			case Qt::Key_PageUp: moveToFilter(-5); break;
+			case Qt::Key_PageDown: moveToFilter(5); break;
 			case Qt::Key_Home: moveToFilterEdge(1); break;
 			case Qt::Key_End: moveToFilterEdge(-1); break;
 			case Qt::Key_Return:
@@ -755,6 +857,41 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 	});
 	if (id < 0) {
 		raw->setAccessibleName(tr::lng_sr_folders_setup(tr::now));
+		base::install_event_filter(raw, [=](not_null<QEvent*> event) {
+			const auto type = event->type();
+			if (type != QEvent::KeyPress
+				&& type != QEvent::KeyRelease
+				&& type != QEvent::ShortcutOverride) {
+				return base::EventFilterResult::Continue;
+			}
+			const auto keyEvent = static_cast<QKeyEvent*>(event.get());
+			const auto key = keyEvent->key();
+			if (key != Qt::Key_Up
+				&& key != Qt::Key_Down
+				&& key != Qt::Key_Left
+				&& key != Qt::Key_Right
+				&& key != Qt::Key_Home
+				&& key != Qt::Key_End
+				&& key != Qt::Key_PageUp
+				&& key != Qt::Key_PageDown
+				&& key != Qt::Key_Return
+				&& key != Qt::Key_Enter
+				&& key != Qt::Key_Space) {
+				return base::EventFilterResult::Continue;
+			}
+			keyEvent->accept();
+			if (type == QEvent::KeyPress) {
+				if (key == Qt::Key_Up || key == Qt::Key_PageUp) {
+					moveToFilterEdge(-1);
+				} else if ((key == Qt::Key_Return
+					|| key == Qt::Key_Enter
+					|| key == Qt::Key_Space)
+					&& !keyEvent->isAutoRepeat()) {
+					raw->clicked(keyEvent->modifiers(), Qt::LeftButton);
+				}
+			}
+			return base::EventFilterResult::Cancel;
+		});
 	}
 	if (id >= 0) {
 		raw->setAcceptDrops(true);

@@ -277,9 +277,6 @@ QString MessageAccessibilityName(
 	} else if (const auto media = item->media()) {
 		QStringList mediaParts;
 		QString fileSizeText;
-		if (Core::App().settings().hideMediaMetadata()) {
-			return {};
-		}
 		if (const auto document = media->document()) {
 			mediaParts.push_back(DocumentTypeLabel(document));
 			if (const auto sticker = document->sticker()) {
@@ -296,8 +293,7 @@ QString MessageAccessibilityName(
 				}
 			}
 			const auto hideMediaMeta = Core::App().settings().hideMediaMetadata();
-			const auto isVisualMedia = document->isVideoFile()
-				|| document->isImage();
+			const auto isVisualMedia = document->isVideoFile();
 			if (!document->isSong()
 				&& !document->isVoiceMessage()
 				&& !document->isVideoMessage()
@@ -751,9 +747,6 @@ QString MessageSubItemValue(
 		if (!media) {
 			return {};
 		}
-		if (Core::App().settings().hideMediaMetadata()) {
-			return {};
-		}
 		if (const auto document = media->document()) {
 			return DocumentTypeLabel(document);
 		} else if (media->photo()) {
@@ -766,9 +759,6 @@ QString MessageSubItemValue(
 	case MessageSubItem::Download: {
 		const auto media = data->media();
 		if (!media) {
-			return {};
-		}
-		if (Core::App().settings().hideMediaMetadata()) {
 			return {};
 		}
 		if (const auto document = media->document()) {
@@ -862,7 +852,7 @@ QString MessageSubItemValue(
 			|| document->isVideoMessage()
 			|| document->sticker()
 			|| (Core::App().settings().hideMediaMetadata()
-				&& (document->isVideoFile() || document->isImage()))) {
+				&& document->isVideoFile())) {
 			return {};
 		}
 		return document->filename();
@@ -870,9 +860,6 @@ QString MessageSubItemValue(
 	case MessageSubItem::Duration: {
 		const auto media = data->media();
 		if (!media) {
-			return {};
-		}
-		if (Core::App().settings().hideMediaMetadata()) {
 			return {};
 		}
 		if (const auto document = media->document()) {
@@ -892,16 +879,15 @@ QString MessageSubItemValue(
 		if (!media) {
 			return {};
 		}
-		if (Core::App().settings().hideMediaMetadata()) {
-			return {};
-		}
+		const auto hideMediaMeta = Core::App().settings().hideMediaMetadata();
 		if (const auto document = media->document()) {
 			if (!document->dimensions.isEmpty()
 				&& (document->isVideoFile()
-					|| document->isImage())) {
+					|| document->isImage())
+				&& !(hideMediaMeta && document->isVideoFile())) {
 				return Ui::FormatImageSizeText(document->dimensions);
 			}
-		} else if (const auto photo = media->photo()) {
+		} else if (const auto photo = media->photo(); photo && !hideMediaMeta) {
 			const auto large = photo->size(
 				Data::PhotoSize::Large);
 			if (large && !large->isEmpty()) {
@@ -1639,9 +1625,6 @@ QString MediaItemAccessibilityName(
 	}
 	const auto media = item->media();
 	if (media) {
-		if (Core::App().settings().hideMediaMetadata()) {
-			return {};
-		}
 		if (const auto document = media->document()) {
 			const auto percent = TransferProgressPercent(item);
 			if (document->uploading()) {
@@ -1667,7 +1650,7 @@ QString MediaItemAccessibilityName(
 				}
 			} else if (!document->filename().isEmpty()
 				&& !(Core::App().settings().hideMediaMetadata()
-					&& (document->isVideoFile() || document->isImage()))) {
+					&& document->isVideoFile())) {
 				mediaParts.push_back(document->filename());
 			}
 			if (const auto duration = document->duration(); duration > 0) {

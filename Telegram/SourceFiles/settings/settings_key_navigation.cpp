@@ -150,7 +150,9 @@ bool KeyNavigation::handle(not_null<QKeyEvent*> e) {
 	if (submitKey) {
 		const auto active = (selected >= 0) ? selected : focused;
 		if (active < 0) {
-			return false;
+			return !focusedWidget
+				|| (!focusedWidget->inherits("QLineEdit")
+					&& !focusedWidget->inherits("QTextEdit"));
 		} else if (const auto button = entries[active].button) {
 			if (!e->isAutoRepeat()) {
 				activate(button, e->modifiers());
@@ -183,7 +185,10 @@ bool KeyNavigation::handle(not_null<QKeyEvent*> e) {
 		: anchorIndex();
 	if (horizontalKey) {
 		if (start < 0) {
-			return false;
+			if (!entries.empty()) {
+				select(entries, 0);
+			}
+			return true;
 		}
 		const auto &current = entries[start];
 		if (current.slider) {

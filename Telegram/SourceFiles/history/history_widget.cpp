@@ -9658,6 +9658,16 @@ void HistoryWidget::keyPressEvent(QKeyEvent *e) {
 		}
 	} else if (e->key() == Qt::Key_Back) {
 		_cancelRequests.fire({});
+	} else if ((e->key() == Qt::Key_PageDown
+			|| e->key() == Qt::Key_PageUp
+			|| ((e->key() == Qt::Key_Home || e->key() == Qt::Key_End)
+				&& (!commonModifiers || commonModifiers == Qt::ControlModifier)))
+		&& Ui::ScreenReaderModeActive()
+		&& _list
+		&& (!_field || !_field->hasFocus())) {
+		_list->setFocus(Qt::OtherFocusReason);
+		QCoreApplication::sendEvent(_list, e);
+		return;
 	} else if (e->key() == Qt::Key_PageDown) {
 		scrollByKey();
 	} else if (e->key() == Qt::Key_PageUp) {

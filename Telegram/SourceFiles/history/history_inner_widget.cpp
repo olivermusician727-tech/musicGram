@@ -4553,6 +4553,10 @@ void HistoryInner::keyPressEvent(QKeyEvent *e) {
 			break;
 		}
 		if (handledNav) {
+			const auto isJumpKey = (e->key() == Qt::Key_PageDown)
+				|| (e->key() == Qt::Key_PageUp)
+				|| (e->key() == Qt::Key_Home)
+				|| (e->key() == Qt::Key_End);
 			if (newIndex != _accessibilityFocusedIndex
 				&& newIndex >= 0
 				&& newIndex < count) {
@@ -4562,15 +4566,12 @@ void HistoryInner::keyPressEvent(QKeyEvent *e) {
 						|| targetRow->kind == HistoryView::AccessibleHistoryRow::Kind::GroupPart))
 					? targetRow->item.get()
 					: nullptr;
-				if (shiftRange) {
-					extendAccessibilitySelection(
-						_accessibilityFocusedIndex,
-						newIndex);
-				} else {
-					_accessibilitySelectionAnchor = nullptr;
-				}
-				setAccessibilityFocusedItem(newIndex, item);
-
+				const auto targetKind = targetRow
+					? targetRow->kind
+					: HistoryView::AccessibleHistoryRow::Kind::Message;
+				const auto targetGroupPart = targetRow
+					? targetRow->groupPartIndex
+					: -1;
 				const auto rect = accessibilityChildRect(newIndex);
 				if (!rect.isEmpty()) {
 					if (rect.top() < _visibleAreaTop) {
@@ -4582,9 +4583,41 @@ void HistoryInner::keyPressEvent(QKeyEvent *e) {
 									- _visibleAreaTop));
 					}
 				}
-
-				if (_widget->markingMessagesRead() && item) {
-					session().data().histories().readInboxTill(item);
+				auto resolvedIndex = newIndex;
+				const auto &refreshedRows = accessibleRows();
+				const auto refreshedCount = int(refreshedRows.size());
+				if (refreshedCount > 0) {
+					if (item) {
+						for (auto i = 0; i != refreshedCount; ++i) {
+							if (refreshedRows[i].kind == targetKind
+								&& refreshedRows[i].item.get() == item
+								&& refreshedRows[i].groupPartIndex == targetGroupPart) {
+								resolvedIndex = i;
+								break;
+							}
+						}
+					}
+					resolvedIndex = std::clamp(resolvedIndex, 0, refreshedCount - 1);
+				} else {
+					resolvedIndex = -1;
+				}
+				if (resolvedIndex >= 0) {
+					if (shiftRange) {
+						extendAccessibilitySelection(
+							_accessibilityFocusedIndex,
+							resolvedIndex);
+					} else {
+						_accessibilitySelectionAnchor = nullptr;
+					}
+					const auto wasSame = (resolvedIndex == _accessibilityFocusedIndex
+						&& item == _accessibilityFocusedItem);
+					setAccessibilityFocusedItem(resolvedIndex, item);
+					if (wasSame && isJumpKey) {
+						announceAccessibilityFocus(resolvedIndex);
+					}
+					if (_widget->markingMessagesRead() && item) {
+						session().data().histories().readInboxTill(item);
+					}
 				}
 			} else if (_accessibilityFocusedIndex >= 0) {
 				const auto rect = accessibilityChildRect(
@@ -4598,6 +4631,9 @@ void HistoryInner::keyPressEvent(QKeyEvent *e) {
 								- (_visibleAreaBottom
 									- _visibleAreaTop));
 					}
+				}
+				if (isJumpKey) {
+					announceAccessibilityFocus(_accessibilityFocusedIndex);
 				}
 			}
 			e->accept();

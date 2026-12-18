@@ -85,6 +85,7 @@ protected:
 	void mouseMoveEvent(QMouseEvent *e) override;
 	void mouseReleaseEvent(QMouseEvent *e) override;
 	void keyPressEvent(QKeyEvent *e) override;
+	void keyReleaseEvent(QKeyEvent *e) override;
 	void focusInEvent(QFocusEvent *e) override;
 
 	int resizeGetHeight(int newWidth) override = 0;

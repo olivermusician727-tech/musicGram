@@ -1151,16 +1151,54 @@ void WrapWidget::resizeEvent(QResizeEvent *e) {
 void WrapWidget::keyPressEvent(QKeyEvent *e) {
 	if (_content
 		&& (_content->processZoomKey(e) || _content->processScrollKey(e))) {
+		e->accept();
 		return;
 	}
-	if (e->key() == Qt::Key_Escape || e->key() == Qt::Key_Back) {
+	const auto key = e->key();
+	if (key == Qt::Key_Escape || key == Qt::Key_Back) {
 		if (!closeByBackButton()) {
 			checkBeforeCloseByEscape(
 				[=] { _controller->showBackFromStack(); });
 		}
+		e->accept();
+		return;
+	}
+	if (key == Qt::Key_Up
+		|| key == Qt::Key_Down
+		|| key == Qt::Key_Left
+		|| key == Qt::Key_Right
+		|| key == Qt::Key_PageUp
+		|| key == Qt::Key_PageDown
+		|| key == Qt::Key_Home
+		|| key == Qt::Key_End
+		|| key == Qt::Key_Return
+		|| key == Qt::Key_Enter
+		|| key == Qt::Key_Space) {
+		e->accept();
 		return;
 	}
 	SectionWidget::keyPressEvent(e);
+}
+
+void WrapWidget::keyReleaseEvent(QKeyEvent *e) {
+	const auto key = e->key();
+	if (key == Qt::Key_Up
+		|| key == Qt::Key_Down
+		|| key == Qt::Key_Left
+		|| key == Qt::Key_Right
+		|| key == Qt::Key_PageUp
+		|| key == Qt::Key_PageDown
+		|| key == Qt::Key_Home
+		|| key == Qt::Key_End
+		|| key == Qt::Key_Return
+		|| key == Qt::Key_Enter
+		|| key == Qt::Key_Space
+		|| key == Qt::Key_Escape
+		|| key == Qt::Key_Back) {
+		e->accept();
+		return;
+	}
+	SectionWidget::keyReleaseEvent(e);
 }
 
 bool WrapWidget::closeByBackButton() {

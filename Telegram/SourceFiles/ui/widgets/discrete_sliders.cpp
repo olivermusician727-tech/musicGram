@@ -279,15 +279,20 @@ void DiscreteSlider::keyPressEvent(QKeyEvent *e) {
 	case Qt::Key_End:
 		next = count - 1;
 		break;
+	case Qt::Key_Up:
+	case Qt::Key_Down:
+	case Qt::Key_PageUp:
+	case Qt::Key_PageDown:
+		e->accept();
+		return;
 	case Qt::Key_Return:
 	case Qt::Key_Enter:
 	case Qt::Key_Space:
-		if (_selected >= 0 && _selected < count) {
+		if (_selected >= 0 && _selected < count && !e->isAutoRepeat()) {
 			setActiveSection(_selected);
-			e->accept();
-			return;
 		}
-		break;
+		e->accept();
+		return;
 	default:
 		RpWidget::keyPressEvent(e);
 		return;
@@ -296,6 +301,27 @@ void DiscreteSlider::keyPressEvent(QKeyEvent *e) {
 		setActiveSection(next);
 	}
 	e->accept();
+}
+
+void DiscreteSlider::keyReleaseEvent(QKeyEvent *e) {
+	switch (e->key()) {
+	case Qt::Key_Left:
+	case Qt::Key_Right:
+	case Qt::Key_Up:
+	case Qt::Key_Down:
+	case Qt::Key_Home:
+	case Qt::Key_End:
+	case Qt::Key_PageUp:
+	case Qt::Key_PageDown:
+	case Qt::Key_Return:
+	case Qt::Key_Enter:
+	case Qt::Key_Space:
+		e->accept();
+		return;
+	default:
+		RpWidget::keyReleaseEvent(e);
+		return;
+	}
 }
 
 void DiscreteSlider::focusInEvent(QFocusEvent *e) {

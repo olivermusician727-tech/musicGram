@@ -487,16 +487,34 @@ bool ContentWidget::processScrollKey(not_null<QKeyEvent*> e) {
 	const auto key = e->key();
 	const auto modifiers = e->modifiers()
 		& ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
+	if (modifiers == Qt::ControlModifier
+		&& (key == Qt::Key_Home || key == Qt::Key_End)
+		&& !_scroll->isHidden()) {
+		_scroll->scrollToY((key == Qt::Key_Home) ? 0 : _scroll->scrollTopMax());
+		e->accept();
+		return true;
+	}
 	const auto scrollKey = (key == Qt::Key_Up)
 		|| (key == Qt::Key_Down)
+		|| (key == Qt::Key_Left)
+		|| (key == Qt::Key_Right)
 		|| (key == Qt::Key_PageUp)
-		|| (key == Qt::Key_PageDown);
+		|| (key == Qt::Key_PageDown)
+		|| (key == Qt::Key_Home)
+		|| (key == Qt::Key_End);
 	if ((modifiers != Qt::NoModifier)
 		|| !scrollKey
 		|| _scroll->isHidden()) {
 		return false;
 	}
-	_scroll->keyPressEvent(e);
+	if (key == Qt::Key_Home) {
+		_scroll->scrollToY(0);
+	} else if (key == Qt::Key_End) {
+		_scroll->scrollToY(_scroll->scrollTopMax());
+	} else {
+		_scroll->keyPressEvent(e);
+	}
+	e->accept();
 	return true;
 }
 

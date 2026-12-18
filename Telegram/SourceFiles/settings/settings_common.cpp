@@ -415,9 +415,43 @@ bool AbstractSection::handleNavigationKey(not_null<QKeyEvent*> e) {
 void AbstractSection::keyPressEvent(QKeyEvent *e) {
 	if (handleNavigationKey(e)) {
 		e->accept();
-	} else {
-		RpWidget::keyPressEvent(e);
+		return;
 	}
+	const auto key = e->key();
+	if (key == Qt::Key_Up
+		|| key == Qt::Key_Down
+		|| key == Qt::Key_Left
+		|| key == Qt::Key_Right
+		|| key == Qt::Key_PageUp
+		|| key == Qt::Key_PageDown
+		|| key == Qt::Key_Home
+		|| key == Qt::Key_End
+		|| key == Qt::Key_Return
+		|| key == Qt::Key_Enter
+		|| key == Qt::Key_Space) {
+		e->accept();
+		return;
+	}
+	RpWidget::keyPressEvent(e);
+}
+
+void AbstractSection::keyReleaseEvent(QKeyEvent *e) {
+	const auto key = e->key();
+	if (key == Qt::Key_Up
+		|| key == Qt::Key_Down
+		|| key == Qt::Key_Left
+		|| key == Qt::Key_Right
+		|| key == Qt::Key_PageUp
+		|| key == Qt::Key_PageDown
+		|| key == Qt::Key_Home
+		|| key == Qt::Key_End
+		|| key == Qt::Key_Return
+		|| key == Qt::Key_Enter
+		|| key == Qt::Key_Space) {
+		e->accept();
+		return;
+	}
+	RpWidget::keyReleaseEvent(e);
 }
 
 void AbstractSection::setInnerFocus() {

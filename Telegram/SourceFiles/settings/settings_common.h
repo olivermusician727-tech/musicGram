@@ -235,6 +235,7 @@ protected:
 		SectionBuildMethod method);
 
 	void keyPressEvent(QKeyEvent *e) override;
+	void keyReleaseEvent(QKeyEvent *e) override;
 
 private:
 	const not_null<Window::SessionController*> _controller;

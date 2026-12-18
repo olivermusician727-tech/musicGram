@@ -952,11 +952,7 @@ void ProxyRow::updateFields(View &&view) {
 		? tr::lng_proxy_menu_restore(tr::now)
 		: tr::lng_proxy_menu_delete(tr::now));
 	_menuToggle->setAccessibleName(
-		_view.type
-		+ ' '
-		+ endpoint
-		+ u" - "_q
-		+ tr::lng_sr_proxy_actions(tr::now)
+		tr::lng_sr_proxy_actions(tr::now)
 		+ u": "_q
 		+ menuActions.join(u", "_q));
 
@@ -1372,10 +1368,7 @@ void ProxiesBox::showFinished() {
 
 void ProxiesBox::setupTopButton() {
 	const auto top = addTopButton(st::infoTopBarMenu);
-	top->setAccessibleName(
-		tr::lng_proxy_settings(tr::now)
-		+ u" - "_q
-		+ tr::lng_sr_proxy_actions(tr::now));
+	top->setAccessibleName(tr::lng_sr_proxy_actions(tr::now));
 	const auto state = top->lifetime().make_state<TopButtonMenuState>();
 
 	top->setClickedCallback([=] {

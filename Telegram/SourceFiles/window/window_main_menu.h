@@ -64,10 +64,13 @@ private:
 	void paintEvent(QPaintEvent *e) override;
 	void resizeEvent(QResizeEvent *e) override;
 	void hideEvent(QHideEvent *e) override;
+	void keyPressEvent(QKeyEvent *e) override;
+	void keyReleaseEvent(QKeyEvent *e) override;
 
-	void doSetInnerFocus() override {
-		setFocus();
-	}
+	void doSetInnerFocus() override;
+
+	[[nodiscard]] std::vector<not_null<QWidget*>> collectFocusableItems() const;
+	bool handleNavigationKey(not_null<QKeyEvent*> e);
 
 	void moveBadge();
 	void setupUserpicButton();

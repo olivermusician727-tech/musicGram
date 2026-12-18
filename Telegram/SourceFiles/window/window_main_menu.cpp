@@ -51,6 +51,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/toggle_arrow.h"
 #include "ui/text/text_options.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/widgets/shadow.h"
@@ -58,6 +59,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/delayed_activation.h"
 #include "ui/new_badges.h"
 #include "ui/painter.h"
+#include "ui/screen_reader_mode.h"
 #include "ui/ui_utility.h"
 #include "ui/unread_badge_paint.h"
 #include "ui/vertical_list.h"
@@ -506,6 +508,35 @@ MainMenu::MainMenu(
 	}
 
 	setupSwipe();
+
+	base::install_event_filter(_inner, [=](not_null<QEvent*> e) {
+		const auto type = e->type();
+		if (type != QEvent::KeyPress
+			&& type != QEvent::KeyRelease
+			&& type != QEvent::ShortcutOverride) {
+			return base::EventFilterResult::Continue;
+		}
+		const auto keyEvent = static_cast<QKeyEvent*>(e.get());
+		if (type == QEvent::KeyPress) {
+			if (handleNavigationKey(keyEvent)) {
+				return base::EventFilterResult::Cancel;
+			}
+		} else if (keyEvent->key() == Qt::Key_Up
+			|| keyEvent->key() == Qt::Key_Down
+			|| keyEvent->key() == Qt::Key_Left
+			|| keyEvent->key() == Qt::Key_Right
+			|| keyEvent->key() == Qt::Key_Home
+			|| keyEvent->key() == Qt::Key_End
+			|| keyEvent->key() == Qt::Key_PageUp
+			|| keyEvent->key() == Qt::Key_PageDown
+			|| keyEvent->key() == Qt::Key_Return
+			|| keyEvent->key() == Qt::Key_Enter
+			|| keyEvent->key() == Qt::Key_Space) {
+			keyEvent->accept();
+			return base::EventFilterResult::Cancel;
+		}
+		return base::EventFilterResult::Continue;
+	});
 }
 
 MainMenu::~MainMenu() = default;
@@ -989,6 +1020,152 @@ bool MainMenu::eventHook(QEvent *event) {
 
 void MainMenu::hideEvent(QHideEvent *e) {
 	_emojiStatusPanel->hideFast();
+}
+
+void MainMenu::doSetInnerFocus() {
+	if (Ui::ScreenReaderModeActive()) {
+		const auto items = collectFocusableItems();
+		if (!items.empty()) {
+			const auto first = items.front();
+			if (first->focusPolicy() == Qt::NoFocus) {
+				first->setFocusPolicy(Qt::TabFocus);
+			}
+			first->setFocus();
+			return;
+		}
+	}
+	setFocus();
+}
+
+std::vector<not_null<QWidget*>> MainMenu::collectFocusableItems() const {
+	struct Entry {
+		not_null<QWidget*> widget;
+		QPoint pos;
+	};
+	auto entries = std::vector<Entry>();
+	for (const auto button : findChildren<Ui::AbstractButton*>()) {
+		if (!button
+			|| !button->isVisibleTo(const_cast<MainMenu*>(this))
+			|| button->isDisabled()
+			|| button->size().isEmpty()) {
+			continue;
+		}
+		if (button->focusPolicy() == Qt::NoFocus
+			&& button->accessibilityRole() == QAccessible::NoRole) {
+			continue;
+		}
+		entries.push_back({
+			button,
+			button->mapTo(const_cast<MainMenu*>(this), QPoint()),
+		});
+	}
+	ranges::sort(entries, ranges::less(), [](const Entry &entry) {
+		return std::pair(entry.pos.y(), entry.pos.x());
+	});
+	auto result = std::vector<not_null<QWidget*>>();
+	result.reserve(entries.size());
+	for (const auto &entry : entries) {
+		result.push_back(entry.widget);
+	}
+	return result;
+}
+
+bool MainMenu::handleNavigationKey(not_null<QKeyEvent*> e) {
+	const auto key = e->key();
+	const auto modifiers = e->modifiers()
+		& ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
+	if (modifiers != Qt::NoModifier) {
+		return false;
+	}
+	const auto isNav = (key == Qt::Key_Up)
+		|| (key == Qt::Key_Down)
+		|| (key == Qt::Key_PageUp)
+		|| (key == Qt::Key_PageDown)
+		|| (key == Qt::Key_Home)
+		|| (key == Qt::Key_End);
+	const auto isHorizontalOrSubmit = (key == Qt::Key_Left)
+		|| (key == Qt::Key_Right)
+		|| (key == Qt::Key_Return)
+		|| (key == Qt::Key_Enter)
+		|| (key == Qt::Key_Space);
+	if (!isNav && !isHorizontalOrSubmit) {
+		return false;
+	}
+	e->accept();
+	if (!isNav) {
+		return true;
+	}
+	const auto items = collectFocusableItems();
+	const auto count = int(items.size());
+	if (count <= 0) {
+		return true;
+	}
+	const auto focused = window() ? window()->focusWidget() : nullptr;
+	auto current = -1;
+	for (auto i = 0; i != count; ++i) {
+		if (items[i].get() == focused || items[i]->isAncestorOf(focused)) {
+			current = i;
+			break;
+		}
+	}
+	auto next = current;
+	if (key == Qt::Key_Down) {
+		next = (current < 0) ? 0 : ((current + 1) % count);
+	} else if (key == Qt::Key_Up) {
+		next = (current < 0) ? (count - 1) : ((current - 1 + count) % count);
+	} else if (key == Qt::Key_PageDown) {
+		next = (current < 0) ? 0 : std::min(count - 1, current + 5);
+	} else if (key == Qt::Key_PageUp) {
+		next = (current < 0) ? (count - 1) : std::max(0, current - 5);
+	} else if (key == Qt::Key_Home) {
+		next = 0;
+	} else if (key == Qt::Key_End) {
+		next = count - 1;
+	}
+	if (next >= 0 && next < count) {
+		const auto target = items[next];
+		if (_inner->isAncestorOf(target.get())) {
+			_scroll->scrollToWidget(target);
+		}
+		if (target->focusPolicy() == Qt::NoFocus) {
+			target->setFocusPolicy(Qt::TabFocus);
+		}
+		target->setFocus(Qt::OtherFocusReason);
+	}
+	return true;
+}
+
+void MainMenu::keyPressEvent(QKeyEvent *e) {
+	if (e->key() == Qt::Key_Escape || e->key() == Qt::Key_Back) {
+		closeLayer();
+		e->accept();
+		return;
+	}
+	if (handleNavigationKey(e)) {
+		return;
+	}
+	LayerWidget::keyPressEvent(e);
+}
+
+void MainMenu::keyReleaseEvent(QKeyEvent *e) {
+	const auto key = e->key();
+	if (key == Qt::Key_Up
+		|| key == Qt::Key_Down
+		|| key == Qt::Key_Left
+		|| key == Qt::Key_Right
+		|| key == Qt::Key_PageUp
+		|| key == Qt::Key_PageDown
+		|| key == Qt::Key_Home
+		|| key == Qt::Key_End
+		|| key == Qt::Key_Return
+		|| key == Qt::Key_Enter
+		|| key == Qt::Key_Space
+		|| key == Qt::Key_Escape
+		|| key == Qt::Key_Back) {
+		e->accept();
+		return;
+	}
+	LayerWidget::keyReleaseEvent(e);
 }
 
 void MainMenu::paintEvent(QPaintEvent *e) {
