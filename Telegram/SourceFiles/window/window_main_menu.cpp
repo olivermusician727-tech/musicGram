@@ -1043,7 +1043,8 @@ std::vector<not_null<QWidget*>> MainMenu::collectFocusableItems() const {
 		QPoint pos;
 	};
 	auto entries = std::vector<Entry>();
-	for (const auto button : findChildren<Ui::AbstractButton*>()) {
+	for (const auto widget : findChildren<QWidget*>()) {
+		const auto button = dynamic_cast<Ui::AbstractButton*>(widget);
 		if (!button
 			|| !button->isVisibleTo(const_cast<MainMenu*>(this))
 			|| button->isDisabled()
