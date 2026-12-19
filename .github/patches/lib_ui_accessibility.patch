@@ -1201,7 +1201,7 @@ index 1ffaff4..93e3fea 100644
  protected:
  	void handlePress() override;
 diff --git a/ui/widgets/fields/input_field.cpp b/ui/widgets/fields/input_field.cpp
-index 1365603..56e0e0a 100644
+index 1365603..a64f007 100644
 --- a/ui/widgets/fields/input_field.cpp
 +++ b/ui/widgets/fields/input_field.cpp
 @@ -32,12 +32,16 @@
@@ -1232,7 +1232,7 @@ index 1365603..56e0e0a 100644
  				}
  			}
  		}
-@@ -6511,4 +6519,457 @@ bool ShouldSubmit(QKeyEvent *event, InputSubmitSettings settings) {
+@@ -6511,4 +6519,458 @@ bool ShouldSubmit(QKeyEvent *event, InputSubmitSettings settings) {
  	}
  }
  
@@ -1680,7 +1680,8 @@ index 1365603..56e0e0a 100644
 +
 +QAccessibleInterface *InputField::CreateInnerAccessible(QObject *object) {
 +	if (const auto textEdit = qobject_cast<QTextEdit*>(object)) {
-+		if (const auto outer = qobject_cast<InputField*>(textEdit->parentWidget())) {
++		if (const auto outer = dynamic_cast<InputField*>(
++				textEdit->parentWidget())) {
 +			if (outer->_inner.get() == textEdit) {
 +				return new AccessibleInputInner(outer, textEdit);
 +			}

@@ -2007,7 +2007,7 @@ bool OverlayWidget::hasFocusedChildControl() const {
 
 void OverlayWidget::initAccessibleControls() {
 	_body->setVisualTabOrder(true);
-	_widget->setVisualTabOrderOverlay(true);
+	_surface->rpWidget()->setVisualTabOrderOverlay(true);
 	_storyAreaLayer->setVisualTabOrderOverlay(true);
 	_storyCaptionLayer->setVisualTabOrderOverlay(true);
 	_accessibleControls = std::make_unique<AccessibleControls>();
