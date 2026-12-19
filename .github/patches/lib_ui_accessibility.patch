@@ -1201,7 +1201,7 @@ index 1ffaff4..93e3fea 100644
  protected:
  	void handlePress() override;
 diff --git a/ui/widgets/fields/input_field.cpp b/ui/widgets/fields/input_field.cpp
-index 1365603..0d93d04 100644
+index 1365603..56e0e0a 100644
 --- a/ui/widgets/fields/input_field.cpp
 +++ b/ui/widgets/fields/input_field.cpp
 @@ -32,12 +32,16 @@
@@ -1232,7 +1232,7 @@ index 1365603..0d93d04 100644
  				}
  			}
  		}
-@@ -6511,4 +6519,458 @@ bool ShouldSubmit(QKeyEvent *event, InputSubmitSettings settings) {
+@@ -6511,4 +6519,457 @@ bool ShouldSubmit(QKeyEvent *event, InputSubmitSettings settings) {
  	}
  }
  
@@ -1424,7 +1424,6 @@ index 1365603..0d93d04 100644
 +		result.readOnly = readOnly;
 +		const auto multiLine = (_outer->mode() != InputField::Mode::SingleLine);
 +		result.multiLine = multiLine;
-+		result.singleLine = !multiLine;
 +		return result;
 +	}
 +
@@ -1692,7 +1691,7 @@ index 1365603..0d93d04 100644
 +
  } // namespace Ui
 diff --git a/ui/widgets/fields/input_field.h b/ui/widgets/fields/input_field.h
-index 180fb3b..1747450 100644
+index 180fb3b..fcb7973 100644
 --- a/ui/widgets/fields/input_field.h
 +++ b/ui/widgets/fields/input_field.h
 @@ -208,6 +208,8 @@ public:
@@ -1704,6 +1703,16 @@ index 180fb3b..1747450 100644
  
  	[[nodiscard]] const style::InputField &st() const {
  		return _st;
+@@ -221,6 +223,9 @@ public:
+ 	void setMinHeight(int minHeight);
+ 	void setMaxHeight(int maxHeight);
+ 	void setMode(Mode mode);
++	[[nodiscard]] Mode mode() const {
++		return _mode;
++	}
+ 
+ 	[[nodiscard]] const TextWithTags &getTextWithTags() const {
+ 		return _lastTextWithTags;
 diff --git a/ui/widgets/fields/time_part_input.cpp b/ui/widgets/fields/time_part_input.cpp
 index 68a627c..26019df 100644
 --- a/ui/widgets/fields/time_part_input.cpp
