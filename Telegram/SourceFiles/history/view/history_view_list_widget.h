@@ -723,6 +723,16 @@ private:
 	[[nodiscard]] Element *accessibleElementAtRow(int row) const;
 	void setAccessibilitySubItemFocus(int row, int subIndex);
 	void activateInteractiveSubItem(int row, int subIndex);
+	void resolvePendingAccessibilityJump();
+
+	enum class PendingAccessibilityJump {
+		None,
+		Top,
+		Bottom,
+	};
+	PendingAccessibilityJump _pendingAccessibilityJump
+		= PendingAccessibilityJump::None;
+	crl::time _pendingAccessibilityJumpDeadline = 0;
 
 	struct MouseState {
 		MouseState();

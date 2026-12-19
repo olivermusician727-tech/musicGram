@@ -404,6 +404,7 @@ void FiltersMenu::setListTabStop(not_null<Ui::SideBarButton*> stop) {
 	// old chain position - rewire the visual order right away.
 	_outer.refreshVisualTabOrder();
 	_container->refreshVisualTabOrder();
+	Ui::FlushVisualTabOrders(_outer.window());
 }
 
 bool FiltersMenu::listFocused() const {
@@ -515,6 +516,7 @@ void FiltersMenu::refresh() {
 		refocus->setFocus();
 		scrollToButton(refocus);
 	}
+	Ui::FlushVisualTabOrders(_outer.window());
 }
 
 void FiltersMenu::setupList() {

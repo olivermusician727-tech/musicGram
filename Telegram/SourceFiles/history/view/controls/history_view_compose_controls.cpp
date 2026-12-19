@@ -1327,6 +1327,9 @@ ComposeControls::ComposeControls(
 	if (_st.radius > 0) {
 		_backgroundRect.emplace(_st.radius, _st.bg);
 	}
+	_wrap->setVisualTabOrder(true);
+	_richDraftPreview->setVisualTabOrderOverlay(true);
+	_voiceRecordBar->setVisualTabOrderOverlay(true);
 	rpl::combine(
 		replyingToMessageValue(),
 		replyingToMessageExternalValue()
@@ -3233,6 +3236,8 @@ void ComposeControls::init() {
 void ComposeControls::orderControls() {
 	_voiceRecordBar->raise();
 	_send->raise();
+	_wrap->refreshVisualTabOrder();
+	Ui::FlushVisualTabOrders(_wrap->window());
 }
 
 bool ComposeControls::showRecordButton() const {

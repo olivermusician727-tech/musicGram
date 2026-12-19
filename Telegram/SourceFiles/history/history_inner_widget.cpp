@@ -4553,6 +4553,15 @@ void HistoryInner::keyPressEvent(QKeyEvent *e) {
 			break;
 		}
 		if (handledNav) {
+			if (e->key() == Qt::Key_Home) {
+				_pendingAccessibilityJump = PendingAccessibilityJump::Top;
+				_pendingAccessibilityJumpDeadline = crl::now() + 1500;
+			} else if (e->key() == Qt::Key_End) {
+				_pendingAccessibilityJump = PendingAccessibilityJump::Bottom;
+				_pendingAccessibilityJumpDeadline = crl::now() + 1500;
+			} else {
+				_pendingAccessibilityJump = PendingAccessibilityJump::None;
+			}
 			const auto isJumpKey = (e->key() == Qt::Key_PageDown)
 				|| (e->key() == Qt::Key_PageUp)
 				|| (e->key() == Qt::Key_Home)
@@ -4849,6 +4858,11 @@ void HistoryInner::recountHistoryGeometry(bool initial) {
 		} else if (_migrated && _migrated->scrollTopItem) {
 			_migrated->scrollTopOffset += marginDelta;
 		}
+	}
+	if (_pendingAccessibilityJump != PendingAccessibilityJump::None) {
+		InvokeQueued(this, [=] {
+			resolvePendingAccessibilityJump();
+		});
 	}
 }
 
@@ -6474,6 +6488,41 @@ void HistoryInner::announceAccessibilityFocus(int index) {
 	}
 	accessibilityChildNameChanged(index);
 	accessibilityChildFocused(index);
+}
+
+void HistoryInner::resolvePendingAccessibilityJump() {
+	if (_pendingAccessibilityJump == PendingAccessibilityJump::None) {
+		return;
+	}
+	if (!hasFocus() || crl::now() > _pendingAccessibilityJumpDeadline) {
+		_pendingAccessibilityJump = PendingAccessibilityJump::None;
+		return;
+	}
+	const auto count = accessibilityChildCount();
+	if (count <= 0) {
+		return;
+	}
+	const auto target = (_pendingAccessibilityJump == PendingAccessibilityJump::Top)
+		? 0
+		: (count - 1);
+	const auto r = accessibleRowAt(target);
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
+	const auto item = (r && (r->kind == Kind::Message || r->kind == Kind::GroupPart))
+		? r->item.get()
+		: nullptr;
+	const auto rect = accessibilityChildRect(target);
+	if (!rect.isEmpty()) {
+		if (rect.top() < _visibleAreaTop) {
+			_scroll->scrollToY(rect.top());
+		} else if (rect.bottom() > _visibleAreaBottom) {
+			_scroll->scrollToY(
+				rect.bottom() - (_visibleAreaBottom - _visibleAreaTop));
+		}
+	}
+	if (_accessibilityFocusedIndex != target
+		|| _accessibilityFocusedItem != item) {
+		setAccessibilityFocusedItem(target, item);
+	}
 }
 
 void HistoryInner::toggleMessageSelection() {

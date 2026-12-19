@@ -2611,6 +2611,9 @@ void VoiceRecordBar::updateTTLGeometry(
 }
 
 void VoiceRecordBar::init() {
+	setVisualTabOrder(true);
+	_lock->setVisualTabOrderOverlay(true);
+	_level->setVisualTabOrderOverlay(true);
 	if (_st.radius > 0) {
 		_backgroundRect.emplace(_st.radius, _st.bg);
 	}
@@ -2776,6 +2779,7 @@ void VoiceRecordBar::init() {
 					_outerContainer,
 					_st,
 					_recordingVideo);
+				_ttlButton->setVisualTabOrderOverlay(true);
 			}
 			_ttlButton->show();
 		}
@@ -3199,7 +3203,7 @@ void VoiceRecordBar::startRecording() {
 					? _videoRecorder->audioChunkProcessor()
 					: nullptr),
 				(_recognizer ? _recognizer->tap() : nullptr));
-			if (_lock->isLocked()) {
+			if (_lock->isLocked() || Ui::ScreenReaderModeActive()) {
 				lockRecognizer();
 			}
 		}
@@ -4057,6 +4061,8 @@ void VoiceRecordBar::orderControls() {
 	}
 	_lock->raise();
 	_level->raise();
+	refreshVisualTabOrder();
+	Ui::FlushVisualTabOrders(window());
 }
 
 void VoiceRecordBar::installListenStateFilter() {

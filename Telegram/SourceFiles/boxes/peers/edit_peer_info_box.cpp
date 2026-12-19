@@ -793,6 +793,7 @@ object_ptr<Ui::RpWidget> Controller::createTitleEdit() {
 		const auto emojiToggle = Ui::CreateChild<Ui::EmojiButton>(
 			field,
 			st::defaultComposeControls.files.emoji);
+		emojiToggle->setAccessibleName(tr::lng_emoji_sticker_gif(tr::now));
 		emojiToggle->show();
 		emojiToggle->installEventFilter(emojiPanel);
 		emojiToggle->addClickHandler([=] { emojiPanel->toggleAnimated(); });

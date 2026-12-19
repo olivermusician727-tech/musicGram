@@ -270,22 +270,37 @@ ChooseDateTimeBoxDescriptor ChooseDateTimeBox(
 	}, state->day->lifetime());
 
 	base::install_event_filter(dayEdit, [=](not_null<QEvent*> event) {
-		if (event->type() == QEvent::MouseButtonPress) {
+		const auto type = event->type();
+		if (type == QEvent::MouseButtonPress) {
 			openCalendar();
 			return base::EventFilterResult::Cancel;
-		} else if (event->type() == QEvent::KeyPress) {
+		} else if (type == QEvent::KeyPress
+			|| type == QEvent::KeyRelease
+			|| type == QEvent::ShortcutOverride) {
 			const auto k = static_cast<QKeyEvent*>(event.get());
 			const auto key = k->key();
 			if (key == Qt::Key_Up || key == Qt::Key_Down) {
-				const auto step = (key == Qt::Key_Up) ? 1 : -1;
-				const auto d = state->date.current().addDays(step);
-				state->date = std::clamp(d, minDate(), maxDate());
+				if (type == QEvent::KeyPress) {
+					const auto step = (key == Qt::Key_Up) ? 1 : -1;
+					const auto d = state->date.current().addDays(step);
+					state->date = std::clamp(d, minDate(), maxDate());
+				}
 				k->accept();
 				return base::EventFilterResult::Cancel;
 			} else if (key == Qt::Key_Return
 				|| key == Qt::Key_Enter
 				|| key == Qt::Key_Space) {
-				openCalendar();
+				if (type == QEvent::KeyPress && !k->isAutoRepeat()) {
+					openCalendar();
+				}
+				k->accept();
+				return base::EventFilterResult::Cancel;
+			} else if (key == Qt::Key_Left
+				|| key == Qt::Key_Right
+				|| key == Qt::Key_Home
+				|| key == Qt::Key_End
+				|| key == Qt::Key_PageUp
+				|| key == Qt::Key_PageDown) {
 				k->accept();
 				return base::EventFilterResult::Cancel;
 			}

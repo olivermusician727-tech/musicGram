@@ -472,6 +472,7 @@ ChatWidget::ChatWidget(
 	}, lifetime());
 
 	setupRoot();
+	setVisualTabOrder(true);
 
 	_peer->updateFull();
 	const auto settingsPeer = _peer->migrateToOrMe();
@@ -586,6 +587,34 @@ ChatWidget::ChatWidget(
 	) | rpl::on_next([=] {
 		onScroll();
 	}, lifetime());
+	if (const auto field = _composeControls->fieldForMention()) {
+		base::install_event_filter(
+			field->rawTextEdit(),
+			[=](not_null<QEvent*> e) {
+				const auto type = e->type();
+				if ((type != QEvent::ShortcutOverride
+						&& type != QEvent::KeyPress)
+					|| !Ui::ScreenReaderModeActive()
+					|| !_inner
+					|| !field->empty()) {
+					return base::EventFilterResult::Continue;
+				}
+				const auto ke = static_cast<QKeyEvent*>(e.get());
+				const auto key = ke->key();
+				const auto mods = ke->modifiers()
+					& ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
+				if ((key == Qt::Key_Home || key == Qt::Key_End)
+					&& mods == Qt::ControlModifier) {
+					e->accept();
+					if (type == QEvent::KeyPress) {
+						_inner->setFocus(Qt::OtherFocusReason);
+						QCoreApplication::sendEvent(_inner, ke);
+					}
+					return base::EventFilterResult::Cancel;
+				}
+				return base::EventFilterResult::Continue;
+			});
+	}
 	setupSendingLanding();
 	if (session().supportMode() && mode() == Mode::History && !_topic) {
 		_supportAutocomplete = std::make_unique<Support::Autocomplete>(
@@ -595,7 +624,9 @@ ChatWidget::ChatWidget(
 		_composeControls->fieldTabbed(
 		) | rpl::on_next([=](
 				not_null<Ui::InputField::TabbedRequest*> request) {
-			if (_supportAutocomplete) {
+			if (_supportAutocomplete
+				&& !request->defaultOrder
+				&& !request->backward) {
 				if (const auto field = _composeControls->fieldForMention()) {
 					_supportAutocomplete->activate(field);
 					request->handled = true;
@@ -4180,6 +4211,27 @@ QPixmap ChatWidget::grabForShowAnimation(const Window::SectionSlideParams &param
 
 void ChatWidget::checkActivation() {
 	_inner->checkActivation();
+}
+
+void ChatWidget::keyPressEvent(QKeyEvent *e) {
+	const auto mods = e->modifiers()
+		& ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
+	const auto key = e->key();
+	const auto field = _composeControls->fieldForMention();
+	const auto allowFromField = (mods == Qt::ControlModifier)
+		&& (!field || field->empty());
+	if ((key == Qt::Key_PageDown
+			|| key == Qt::Key_PageUp
+			|| ((key == Qt::Key_Home || key == Qt::Key_End)
+				&& (!mods || mods == Qt::ControlModifier)))
+		&& Ui::ScreenReaderModeActive()
+		&& _inner
+		&& (!_composeControls->focused() || allowFromField)) {
+		_inner->setFocus(Qt::OtherFocusReason);
+		QCoreApplication::sendEvent(_inner, e);
+		return;
+	}
+	SectionWidget::keyPressEvent(e);
 }
 
 void ChatWidget::doSetInnerFocus() {

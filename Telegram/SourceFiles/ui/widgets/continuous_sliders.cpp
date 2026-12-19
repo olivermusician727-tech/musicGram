@@ -24,11 +24,13 @@ constexpr auto kByWheelFinishedTimeout = 1000;
 
 ContinuousSlider::ContinuousSlider(QWidget *parent) : RpWidget(parent) {
 	setCursor(style::cur_pointer);
+	setFocusPolicy(Qt::TabFocus);
 }
 
 void ContinuousSlider::setDisabled(bool disabled) {
 	if (_disabled != disabled) {
 		_disabled = disabled;
+		setFocusPolicy(_disabled ? Qt::NoFocus : Qt::TabFocus);
 		setCursor(_disabled ? style::cur_default : style::cur_pointer);
 		accessibilityStateChanged({ .disabled = true });
 		update();

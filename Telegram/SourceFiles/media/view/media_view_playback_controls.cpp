@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/player/media_player_button.h"
 #include "media/player/media_player_dropdown.h"
 #include "media/view/media_view_playback_progress.h"
+#include "lang/lang_keys.h"
 #include "ui/effects/fade_animation.h"
 #include "ui/text/format_values.h"
 #include "ui/widgets/buttons.h"
@@ -18,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/cross_fade_label.h"
 #include "ui/widgets/labels.h"
 #include "ui/cached_round_corners.h"
+#include "ui/ui_utility.h"
 
 #include "styles/style_media_view.h"
 
@@ -222,11 +224,13 @@ float64 PlaybackControls::speedLookup(bool lastNonDefault) const {
 void PlaybackControls::saveSpeed(float64 speed) {
 	_speedToggle->setSpeed(speed);
 	_delegate->playbackControlsSpeedChanged(speed);
+	updateAccessibility();
 }
 
 void PlaybackControls::saveQuality(Media::VideoQuality quality) {
 	_speedToggle->setQuality(quality);
 	_delegate->playbackControlsQualityChanged(quality);
+	updateAccessibility();
 }
 
 void PlaybackControls::updateSpeedToggleQuality() {
@@ -238,6 +242,7 @@ void PlaybackControls::updateSpeedToggleQuality() {
 		}
 	}
 	_speedToggle->setQuality(_delegate->playbackControlsCurrentQuality());
+	updateAccessibility();
 }
 
 void PlaybackControls::updatePlaybackSpeed(float64 speed) {
@@ -511,6 +516,87 @@ void PlaybackControls::resizeEvent(QResizeEvent *e) {
 		st::mediaviewVolumeWidth,
 		st::mediaviewPlayback.seekSize.height());
 	_volumeController->moveToLeft(left, st::mediaviewVolumeTop + (_volumeToggle->height() - _volumeController->height()) / 2);
+	updateAccessibility();
+}
+
+void PlaybackControls::updateAccessibility() {
+	if (!_accessibilityInitialized) {
+		_accessibilityInitialized = true;
+		setVisualTabOrder(true);
+		_playPauseResume->setFocusPolicy(Qt::TabFocus);
+		_playbackSlider->setFocusPolicy(Qt::TabFocus);
+		_volumeToggle->setFocusPolicy(Qt::TabFocus);
+		_volumeController->setFocusPolicy(Qt::TabFocus);
+		if (_speedToggle) {
+			_speedToggle->setFocusPolicy(Qt::TabFocus);
+		}
+		_fullScreenToggle->setFocusPolicy(Qt::TabFocus);
+		_pictureInPicture->setFocusPolicy(Qt::TabFocus);
+
+		_playbackSlider->setAccessibleName(
+			tr::lng_sr_playback_position(tr::now));
+		_volumeController->setAccessibleName(u"Volume"_q);
+		_pictureInPicture->setAccessibleName(u"Picture-in-Picture"_q);
+
+		const auto syncDynamic = [=] { updateAccessibility(); };
+		_playPauseResume->events() | rpl::on_next([=](not_null<QEvent*> e) {
+			if (e->type() == QEvent::Paint
+				&& _lastAccessiblePause != _showPause) {
+				syncDynamic();
+			}
+		}, _playPauseResume->lifetime());
+		_volumeToggle->events() | rpl::on_next([=](not_null<QEvent*> e) {
+			const auto muted = (_delegate->playbackControlsCurrentVolume() <= 0.);
+			if (e->type() == QEvent::Paint && _lastAccessibleMuted != muted) {
+				syncDynamic();
+			}
+		}, _volumeToggle->lifetime());
+		_fullScreenToggle->events() | rpl::on_next([=](not_null<QEvent*> e) {
+			if (e->type() == QEvent::Paint
+				&& _lastAccessibleFullScreen != _inFullScreen) {
+				syncDynamic();
+			}
+		}, _fullScreenToggle->lifetime());
+	}
+
+	_lastAccessiblePause = _showPause;
+	_playPauseResume->setAccessibleName(_showPause ? u"Pause"_q : u"Play"_q);
+
+	const auto muted = (_delegate->playbackControlsCurrentVolume() <= 0.);
+	_lastAccessibleMuted = muted;
+	_volumeToggle->setAccessibleName(muted ? u"Unmute"_q : u"Mute"_q);
+
+	_lastAccessibleFullScreen = _inFullScreen;
+	_fullScreenToggle->setAccessibleName(
+		_inFullScreen ? u"Exit full screen"_q : u"Full screen"_q);
+
+	if (_speedToggle) {
+		const auto speed = _speedControllable
+			? _delegate->playbackControlsCurrentSpeed(false)
+			: 1.;
+		auto label = tr::lng_mediaview_playback_speed(
+			tr::now,
+			lt_speed,
+			QString::number(speed, 'g', 3) + 'x');
+		const auto quality = _delegate->playbackControlsCurrentQuality();
+		if (quality.height > 0) {
+			label += u", %1p"_q.arg(quality.height);
+		}
+		_speedToggle->setAccessibleName(label);
+	}
+
+	if (!_timeAlready.isEmpty() || !_timeLeft.isEmpty()) {
+		_playbackSlider->setAccessibleDescription(
+			_timeAlready + u" / "_q + _timeLeft);
+		_playedAlready->setAccessibleName(u"Elapsed: "_q + _timeAlready);
+		_toPlayLeft->setAccessibleName(u"Remaining: "_q + _timeLeft);
+	}
+	if (_downloadProgress) {
+		_downloadProgress->setAccessibleName(
+			u"Downloading %1%"_q.arg(_loadingPercent));
+	}
+	refreshVisualTabOrder();
+	Ui::FlushVisualTabOrders(window());
 }
 
 void PlaybackControls::updateDownloadProgressPosition() {
@@ -523,6 +609,7 @@ void PlaybackControls::updateDownloadProgressPosition() {
 	const auto x = left + (available - _downloadProgress->width()) / 2;
 	const auto y = _playPauseResume->y() + (_playPauseResume->height() - _downloadProgress->height()) / 2;
 	_downloadProgress->move(x, y);
+	updateAccessibility();
 }
 
 void PlaybackControls::paintEvent(QPaintEvent *e) {

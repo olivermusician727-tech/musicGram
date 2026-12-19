@@ -49,6 +49,7 @@ protected:
 RightAction::RightAction(not_null<Ui::RpWidget*> parent)
 : RpWidget(parent) {
 	setCursor(style::cur_sizeall);
+	setAccessibleName(u"Reorder username"_q);
 	const auto &st = st::inviteLinkThreeDots;
 	resize(st.width, st.height);
 }
@@ -110,6 +111,9 @@ UsernamesList::Row::Row(
 	_st.photoSize - st::inviteLinkIconSkip * 2)
 , _show(show)
 , _title(_st.nameStyle, '@' + data.username) {
+	setAccessibleName(_status.isEmpty()
+		? ('@' + data.username)
+		: ('@' + data.username + u", "_q + _status));
 	base::install_event_filter(this, [=](not_null<QEvent*> e) {
 		if (e->type() != QEvent::ContextMenu) {
 			return base::EventFilterResult::Continue;

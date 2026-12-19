@@ -1,5 +1,5 @@
 diff --git a/ui/abstract_button.cpp b/ui/abstract_button.cpp
-index f9bf829..738f4aa 100644
+index f9bf829..812a343 100644
 --- a/ui/abstract_button.cpp
 +++ b/ui/abstract_button.cpp
 @@ -97,6 +97,10 @@ void AbstractButton::keyPressEvent(QKeyEvent *e) {
@@ -13,20 +13,21 @@ index f9bf829..738f4aa 100644
  	} else {
  		RpWidget::keyPressEvent(e);
  	}
-@@ -106,7 +110,6 @@ void AbstractButton::keyReleaseEvent(QKeyEvent *e) {
+@@ -106,18 +110,22 @@ void AbstractButton::keyReleaseEvent(QKeyEvent *e) {
  	if (isSubmitEvent(e)) {
  		e->accept();
  		if (isDown()) {
 -			const auto wasOver = isOver();
  			const auto weak = base::make_weak(this);
++			const auto firedInSetDown = (_state & StateFlag::Over) != 0;
  			setDown(
  				false,
-@@ -114,10 +117,14 @@ void AbstractButton::keyReleaseEvent(QKeyEvent *e) {
+ 				StateChangeSource::ByPress,
  				e->modifiers(),
  				Qt::LeftButton);
  
 -			if (!wasOver && weak) {
-+			if (weak) {
++			if (weak && !firedInSetDown) {
  				clicked(e->modifiers(), Qt::LeftButton);
  			}
  		}
@@ -37,7 +38,7 @@ index f9bf829..738f4aa 100644
  	} else {
  		RpWidget::keyReleaseEvent(e);
  	}
-@@ -215,9 +222,11 @@ void AbstractButton::setDisabled(bool disabled) {
+@@ -215,9 +223,11 @@ void AbstractButton::setDisabled(bool disabled) {
  	if (disabled && !(_state & StateFlag::Disabled)) {
  		_state |= StateFlag::Disabled;
  		onStateChanged(was, StateChangeSource::ByUser);
@@ -49,7 +50,7 @@ index f9bf829..738f4aa 100644
  	}
  }
  
-@@ -228,11 +237,12 @@ void AbstractButton::clearState() {
+@@ -228,11 +238,12 @@ void AbstractButton::clearState() {
  }
  
  AccessibilityState AbstractButton::accessibilityState() const {
@@ -64,6 +65,31 @@ index f9bf829..738f4aa 100644
  		if (!isDisabled()) {
  			clicked(Qt::NoModifier, Qt::LeftButton);
  		}
+diff --git a/ui/accessible/ui_accessible_factory.cpp b/ui/accessible/ui_accessible_factory.cpp
+index afca841..0d64713 100644
+--- a/ui/accessible/ui_accessible_factory.cpp
++++ b/ui/accessible/ui_accessible_factory.cpp
+@@ -7,6 +7,7 @@
+ #include "ui/accessible/ui_accessible_factory.h"
+ 
+ #include "ui/rp_widget.h"
++#include "ui/widgets/fields/input_field.h"
+ #include "base/screen_reader_state.h"
+ #include <QAccessibleWidget>
+ 
+@@ -14,8 +15,10 @@ namespace Ui::Accessible {
+ namespace {
+ 
+ [[nodiscard]] QAccessibleInterface *Method(const QString&, QObject *object) {
+-	const auto rpWidget = qobject_cast<Ui::RpWidget*>(object);
+-	return rpWidget ? rpWidget->accessibilityCreate() : nullptr;
++	if (const auto rpWidget = qobject_cast<Ui::RpWidget*>(object)) {
++		return rpWidget->accessibilityCreate();
++	}
++	return Ui::InputField::CreateInnerAccessible(object);
+ }
+ 
+ } // namespace
 diff --git a/ui/accessible/ui_accessible_item.cpp b/ui/accessible/ui_accessible_item.cpp
 index b14289f..a5e6dcf 100644
 --- a/ui/accessible/ui_accessible_item.cpp
@@ -462,10 +488,18 @@ index 851ef86..f93769a 100644
  }
  
 diff --git a/ui/rp_widget.cpp b/ui/rp_widget.cpp
-index ddff609..224c21e 100644
+index ddff609..ec24969 100644
 --- a/ui/rp_widget.cpp
 +++ b/ui/rp_widget.cpp
-@@ -376,6 +376,11 @@ auto RpWidgetWrap::eventStreams() const -> EventStreams& {
+@@ -21,6 +21,7 @@
+ #include <QtGui/QColorSpace>
+ #include <QtGui/QPainter>
+ #include <QtWidgets/QApplication>
++#include <QtWidgets/QScrollArea>
+ 
+ #include <algorithm>
+ 
+@@ -376,6 +377,11 @@ auto RpWidgetWrap::eventStreams() const -> EventStreams& {
  void AccessibilityState::writeTo(QAccessible::State &state) {
  	state.checkable = checkable ? 1 : 0;
  	state.checked = checked ? 1 : 0;
@@ -477,7 +511,7 @@ index ddff609..224c21e 100644
  	state.extSelectable = extSelectable ? 1 : 0;
  	state.multiSelectable = multiSelectable ? 1 : 0;
  	state.pressed = pressed ? 1 : 0;
-@@ -424,6 +429,10 @@ Qt::FocusPolicy RpWidget::accessibilityFocusPolicy() {
+@@ -424,6 +430,10 @@ Qt::FocusPolicy RpWidget::accessibilityFocusPolicy() {
  		|| (role == QAccessible::Role::ButtonMenu)
  		|| (role == QAccessible::Role::Link)
  		|| (role == QAccessible::Role::CheckBox)
@@ -488,7 +522,7 @@ index ddff609..224c21e 100644
  #if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0) || defined(QT_ACCESSIBLE_SWITCH_ROLE)
  		|| (role == QAccessible::Role::Switch)
  #endif
-@@ -459,6 +468,22 @@ QRect RpWidget::accessibilityChildRect(int index) const {
+@@ -459,6 +469,22 @@ QRect RpWidget::accessibilityChildRect(int index) const {
  	return QRect();
  }
  
@@ -511,7 +545,7 @@ index ddff609..224c21e 100644
  int RpWidget::accessibilityChildColumnCount(int row) const {
  	return 0;
  }
-@@ -467,6 +492,24 @@ QAccessible::Role RpWidget::accessibilityChildSubItemRole() const {
+@@ -467,6 +493,24 @@ QAccessible::Role RpWidget::accessibilityChildSubItemRole() const {
  	return QAccessible::StaticText;
  }
  
@@ -536,7 +570,7 @@ index ddff609..224c21e 100644
  QString RpWidget::accessibilityChildSubItemName(int row, int column) const {
  	return QString();
  }
-@@ -475,6 +518,60 @@ QString RpWidget::accessibilityChildSubItemValue(int row, int column) const {
+@@ -475,6 +519,60 @@ QString RpWidget::accessibilityChildSubItemValue(int row, int column) const {
  	return QString();
  }
  
@@ -597,7 +631,7 @@ index ddff609..224c21e 100644
  void RpWidget::accessibilityChildNameChanged(int index) {
  	QAccessibleEvent event(this, QAccessible::NameChanged);
  	event.setChild(index);
-@@ -488,9 +585,19 @@ void RpWidget::accessibilityChildDescriptionChanged(int index) {
+@@ -488,9 +586,19 @@ void RpWidget::accessibilityChildDescriptionChanged(int index) {
  }
  
  void RpWidget::accessibilityChildValueChanged(int index) {
@@ -620,7 +654,7 @@ index ddff609..224c21e 100644
  }
  
  void RpWidget::accessibilityChildStateChanged(
-@@ -543,7 +650,8 @@ void RpWidget::accessibilityChildShowMenu(quintptr identity) {
+@@ -543,7 +651,8 @@ void RpWidget::accessibilityChildShowMenu(quintptr identity) {
  }
  
  QString RpWidget::accessibilityName() {
@@ -630,7 +664,7 @@ index ddff609..224c21e 100644
  }
  
  void RpWidget::accessibilityNameChanged() {
-@@ -576,10 +684,34 @@ QString RpWidget::accessibilityValue() const {
+@@ -576,10 +685,34 @@ QString RpWidget::accessibilityValue() const {
  }
  
  void RpWidget::accessibilityValueChanged() {
@@ -666,11 +700,98 @@ index ddff609..224c21e 100644
  QStringList RpWidget::accessibilityActionNames() {
  	return QStringList();
  }
+@@ -796,6 +929,12 @@ void VisualTabOrder::apply(bool force) {
+ 			// waiting - let it arrange its children first, so the order
+ 			// preserved below is its final one and not a stale one.
+ 			nested->apply(force);
++		} else if (const auto scroll = qobject_cast<QScrollArea*>(child)) {
++			if (const auto inner = scroll->widget()) {
++				if (const auto nestedInner = Find(inner)) {
++					nestedInner->apply(force);
++				}
++			}
+ 		}
+ 		auto stops = std::vector<QWidget*>();
+ 		CollectTabFocusable(child, stops);
+@@ -906,12 +1045,45 @@ void VisualTabOrder::apply(bool force) {
+ 	for (const auto &stops : ordered) {
+ 		flat.insert(end(flat), begin(stops), end(stops));
+ 	}
++	if (!flat.empty()) {
++		// Find whichever stop in flat currently sits earliest in the
++		// window's focus chain. If flat[0] was recreated late (sitting at
++		// the end of the chain), anchoring flat[0] right before that
++		// earliest stop's slot preserves the block's place in the window
++		// instead of pulling flat[1..N-1] to the end behind flat[0].
++		auto *earliest = flat[0];
++		auto *scan = window;
++		do {
++			if (positions.contains(scan)) {
++				earliest = scan;
++				break;
++			}
++			scan = scan->nextInFocusChain();
++		} while (scan && scan != window);
++		if (earliest && earliest != flat[0]) {
++			if (auto *anchor = earliest->previousInFocusChain();
++				anchor && anchor != window && !positions.contains(anchor)) {
++				QWidget::setTabOrder(anchor, flat[0]);
++			}
++		}
++	}
+ 	for (auto i = 1, count = int(flat.size()); i != count; ++i) {
+ 		QWidget::setTabOrder(flat[i - 1], flat[i]);
+ 	}
+ 	_applied.assign(begin(sequence), end(sequence));
+ }
+ 
++void FlushVisualTabOrdersRecursive(not_null<QWidget*> widget, bool force) {
++	if (const auto state = VisualTabOrder::Find(widget)) {
++		state->apply(force);
++	}
++	for (const auto object : widget->children()) {
++		if (object && object->isWidgetType()) {
++			FlushVisualTabOrdersRecursive(static_cast<QWidget*>(object), force);
++		}
++	}
++}
++
+ } // namespace
+ 
+ void RpWidget::setVisualTabOrder(bool enabled) {
+@@ -945,10 +1117,19 @@ void RefreshVisualTabOrder(not_null<QWidget*> widget) {
+ 	}
+ }
+ 
++void FlushVisualTabOrders(QWidget *root) {
++	if (root) {
++		FlushVisualTabOrdersRecursive(root, false);
++	}
++}
++
+ bool RpWidget::focusNextPrevChild(bool next) {
+ 	if (const auto state = VisualTabOrder::Find(this)) {
+ 		state->apply(true);
+ 	}
++	if (const auto win = window(); win && win != this) {
++		FlushVisualTabOrders(win);
++	}
+ 	return RpWidgetBase<QWidget>::focusNextPrevChild(next);
+ }
+ 
 diff --git a/ui/rp_widget.h b/ui/rp_widget.h
-index 824134c..86ab3a1 100644
+index 824134c..896b108 100644
 --- a/ui/rp_widget.h
 +++ b/ui/rp_widget.h
-@@ -386,6 +386,9 @@ private:
+@@ -38,6 +38,7 @@ void ResizeFitChild(
+ // one - for a Tab-focusable widget created or replaced deeper in the tree than
+ // those containers watch. See RpWidget::setVisualTabOrder.
+ void RefreshVisualTabOrder(not_null<QWidget*> widget);
++void FlushVisualTabOrders(QWidget *root);
+ 
+ template <typename Widget, typename Traits>
+ class RpWidgetBase;
+@@ -386,6 +387,9 @@ private:
  struct AccessibilityState {
  	bool checkable : 1 = false;
  	bool checked : 1 = false;
@@ -680,7 +801,7 @@ index 824134c..86ab3a1 100644
  	bool extSelectable : 1 = false;
  	bool multiSelectable : 1 = false;
  	bool pressed : 1 = false;
-@@ -431,6 +434,11 @@ public:
+@@ -431,6 +435,11 @@ public:
  	void accessibilityStateChanged(AccessibilityState changes);
  	[[nodiscard]] virtual QString accessibilityValue() const;
  	void accessibilityValueChanged();
@@ -692,7 +813,7 @@ index 824134c..86ab3a1 100644
  	[[nodiscard]] virtual QStringList accessibilityActionNames();
  	virtual void accessibilityDoAction(const QString &name);
  	[[nodiscard]] virtual int accessibilityChildCount() const;
-@@ -473,10 +481,40 @@ public:
+@@ -473,10 +482,40 @@ public:
  		int index) const;
  
  	[[nodiscard]] virtual QRect accessibilityChildRect(int index) const;
@@ -873,10 +994,10 @@ index 7a877d5..478f286 100644
  	bool _childrenPaintRestoreScheduled : 1 = false;
  	bool _adaptive : 1 = false;
 diff --git a/ui/widgets/buttons.cpp b/ui/widgets/buttons.cpp
-index efd3151..6f6ccbe 100644
+index efd3151..45e6bb1 100644
 --- a/ui/widgets/buttons.cpp
 +++ b/ui/widgets/buttons.cpp
-@@ -932,10 +932,31 @@ bool SettingsButton::toggled() const {
+@@ -932,10 +932,46 @@ bool SettingsButton::toggled() const {
  }
  
  AccessibilityState SettingsButton::accessibilityState() const {
@@ -886,12 +1007,15 @@ index efd3151..6f6ccbe 100644
 +	if (_toggle) {
 +		result.checkable = true;
 +		result.checked = _toggle->checked();
++	} else if (_accessibleCheckable) {
++		result.checkable = true;
++		result.checked = _accessibleChecked;
 +	}
 +	return result;
 +}
 +
 +QStringList SettingsButton::accessibilityActionNames() {
-+	if (_toggle) {
++	if (_toggle || _accessibleCheckable) {
 +		return {
 +			QAccessibleActionInterface::pressAction(),
 +			QAccessibleActionInterface::toggleAction(),
@@ -902,17 +1026,29 @@ index efd3151..6f6ccbe 100644
 +
 +void SettingsButton::accessibilityDoAction(const QString &name) {
 +	if (name == QAccessibleActionInterface::pressAction()
-+		|| (_toggle && name == QAccessibleActionInterface::toggleAction())) {
++		|| ((_toggle || _accessibleCheckable)
++			&& name == QAccessibleActionInterface::toggleAction())) {
 +		if (!isDisabled()) {
 +			clicked(Qt::NoModifier, Qt::LeftButton);
 +		}
++	}
++}
++
++void SettingsButton::setAccessibleCheckable(bool checkable) {
++	_accessibleCheckable = checkable;
++}
++
++void SettingsButton::setAccessibleChecked(bool checked) {
++	if (_accessibleChecked != checked) {
++		_accessibleChecked = checked;
++		accessibilityStateChanged({ .checked = true });
  	}
 -	return { .checkable = true, .checked = _toggle->checked() };
  }
  
  void SettingsButton::setToggleLocked(bool locked) {
 diff --git a/ui/widgets/buttons.h b/ui/widgets/buttons.h
-index 1b65178..f7bd251 100644
+index 1b65178..f842c76 100644
 --- a/ui/widgets/buttons.h
 +++ b/ui/widgets/buttons.h
 @@ -150,7 +150,8 @@ public:
@@ -925,7 +1061,7 @@ index 1b65178..f7bd251 100644
  	}
  
  	[[nodiscard]] const style::RoundButton &st() const {
-@@ -316,14 +317,15 @@ public:
+@@ -316,14 +317,20 @@ public:
  	~SettingsButton();
  
  	QString accessibilityName() override {
@@ -937,14 +1073,28 @@ index 1b65178..f7bd251 100644
 -#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0) || defined(QT_ACCESSIBLE_SWITCH_ROLE)
  	QAccessible::Role accessibilityRole() override {
 -		return _toggle ? QAccessible::Role::Switch : QAccessible::Role::Button;
-+		return _toggle ? QAccessible::Role::CheckBox : QAccessible::Role::Button;
++		return (_toggle || _accessibleCheckable)
++			? QAccessible::Role::CheckBox
++			: QAccessible::Role::Button;
  	}
 -#endif
 +	QStringList accessibilityActionNames() override;
 +	void accessibilityDoAction(const QString &name) override;
++
++	void setAccessibleCheckable(bool checkable);
++	void setAccessibleChecked(bool checked);
  
  	SettingsButton *toggleOn(
  		rpl::producer<bool> &&toggled,
+@@ -367,6 +374,8 @@ private:
+ 	TextWithEntities _textSource;
+ 	int _allowTextLines = 1;
+ 	std::unique_ptr<Ui::ToggleView> _toggle;
++	bool _accessibleCheckable = false;
++	bool _accessibleChecked = false;
+ 	std::optional<QColor> _textColorOverride;
+ 	Text::MarkedContext _context;
+ 
 diff --git a/ui/widgets/checkbox.cpp b/ui/widgets/checkbox.cpp
 index 6055f02..7266b9a 100644
 --- a/ui/widgets/checkbox.cpp
@@ -1050,6 +1200,510 @@ index 1ffaff4..93e3fea 100644
  
  protected:
  	void handlePress() override;
+diff --git a/ui/widgets/fields/input_field.cpp b/ui/widgets/fields/input_field.cpp
+index 1365603..0d93d04 100644
+--- a/ui/widgets/fields/input_field.cpp
++++ b/ui/widgets/fields/input_field.cpp
+@@ -32,12 +32,16 @@
+ #include <QtCore/QtMath>
+ #include <QtCore/QMimeData>
+ #include <QtCore/QRegularExpression>
++#include <QtCore/QTextBoundaryFinder>
+ #include <QtGui/QClipboard>
+ #include <QtGui/QTextBlock>
+ #include <QtGui/QTextDocumentFragment>
++#include <QtGui/QTextLayout>
+ #include <QtGui/QPixmapCache>
+ #include <QtGui/QRawFont>
+ #include <QtWidgets/QApplication>
++#include <QAccessible>
++#include <QAccessibleWidget>
+ #include <QtWidgets/QCommonStyle>
+ #include <QtWidgets/QMenu>
+ #include <QtWidgets/QScrollBar>
+@@ -4757,6 +4761,10 @@ void InputField::keyPressEventInner(QKeyEvent *e) {
+ 					}
+ 				} else {
+ 					setTextCursor(updatedCursor);
++					QAccessibleTextCursorEvent event(
++						_inner.get(),
++						updatedCursor.position());
++					QAccessible::updateAccessibility(&event);
+ 				}
+ 			}
+ 		}
+@@ -6511,4 +6519,458 @@ bool ShouldSubmit(QKeyEvent *event, InputSubmitSettings settings) {
+ 	}
+ }
+ 
++namespace {
++
++[[nodiscard]] int DocLength(const QTextDocument *doc) {
++	return doc ? std::max(0, doc->characterCount() - 1) : 0;
++}
++
++[[nodiscard]] QString NormalizedDocSlice(
++		const QTextDocument *doc,
++		int startOffset,
++		int endOffset) {
++	if (!doc || startOffset >= endOffset) {
++		return QString();
++	}
++	const auto total = DocLength(doc);
++	const auto s = std::clamp(startOffset, 0, total);
++	const auto e = std::clamp(endOffset, s, total);
++	if (s >= e) {
++		return QString();
++	}
++	QTextCursor cursor(const_cast<QTextDocument*>(doc));
++	cursor.setPosition(s);
++	cursor.setPosition(e, QTextCursor::KeepAnchor);
++	auto text = cursor.selectedText();
++	text.replace(QChar::LineSeparator, QChar('\n'));
++	text.replace(QChar::ParagraphSeparator, QChar('\n'));
++	return text;
++}
++
++using OffsetRange = std::pair<int, int>;
++
++[[nodiscard]] std::vector<OffsetRange> CollectBoundaryRanges(
++		const QTextDocument *doc,
++		QAccessible::TextBoundaryType boundaryType) {
++	auto ranges = std::vector<OffsetRange>();
++	const auto total = DocLength(doc);
++	if (!doc || total <= 0) {
++		return ranges;
++	}
++	switch (boundaryType) {
++	case QAccessible::NoBoundary: {
++		ranges.push_back({ 0, total });
++		return ranges;
++	}
++	case QAccessible::ParagraphBoundary: {
++		for (auto b = doc->begin(); b.isValid(); b = b.next()) {
++			const auto s = b.position();
++			const auto e = std::min(b.position() + b.length(), total);
++			if (s <= e && s < total) {
++				ranges.push_back({ s, e });
++			}
++		}
++		if (ranges.empty()) {
++			ranges.push_back({ 0, total });
++		}
++		return ranges;
++	}
++	case QAccessible::LineBoundary: {
++		for (auto b = doc->begin(); b.isValid(); b = b.next()) {
++			const auto bPos = b.position();
++			const auto spanEnd = std::min(bPos + b.length(), total);
++			if (bPos >= total) {
++				break;
++			}
++			const auto layout = b.layout();
++			const auto lineCount = layout ? layout->lineCount() : 0;
++			if (lineCount > 0) {
++				for (auto i = 0; i < lineCount; ++i) {
++					const auto line = layout->lineAt(i);
++					const auto s = bPos + line.textStart();
++					const auto e = (i + 1 < lineCount)
++						? (bPos + layout->lineAt(i + 1).textStart())
++						: spanEnd;
++					if (s <= e && s < spanEnd) {
++						ranges.push_back({ s, e });
++					}
++				}
++			} else {
++				auto s = bPos;
++				for (auto p = bPos; p < spanEnd; ++p) {
++					const auto ch = doc->characterAt(p);
++					if (ch == QChar::LineSeparator
++						|| ch == QChar::ParagraphSeparator
++						|| ch == QChar('\n')) {
++						ranges.push_back({ s, p + 1 });
++						s = p + 1;
++					}
++				}
++				if (s < spanEnd) {
++					ranges.push_back({ s, spanEnd });
++				}
++			}
++		}
++		if (ranges.empty()) {
++			ranges.push_back({ 0, total });
++		}
++		return ranges;
++	}
++	case QAccessible::CharBoundary: {
++		const auto full = NormalizedDocSlice(doc, 0, total);
++		auto i = 0;
++		while (i < full.size()) {
++			const auto next = (full.at(i).isHighSurrogate()
++				&& (i + 1 < full.size())
++				&& full.at(i + 1).isLowSurrogate())
++				? (i + 2)
++				: (i + 1);
++			ranges.push_back({ i, next });
++			i = next;
++		}
++		return ranges;
++	}
++	case QAccessible::WordBoundary:
++	case QAccessible::SentenceBoundary: {
++		const auto full = NormalizedDocSlice(doc, 0, total);
++		const auto qtType = (boundaryType == QAccessible::WordBoundary)
++			? QTextBoundaryFinder::Word
++			: QTextBoundaryFinder::Sentence;
++		QTextBoundaryFinder finder(qtType, full);
++		auto prev = 0;
++		for (auto pos = finder.toNextBoundary();
++			pos != -1;
++			pos = finder.toNextBoundary()) {
++			if (pos > prev) {
++				ranges.push_back({ prev, pos });
++				prev = pos;
++			}
++		}
++		if (prev < full.size()) {
++			ranges.push_back({ prev, int(full.size()) });
++		}
++		return ranges;
++	}
++	}
++	return ranges;
++}
++
++[[nodiscard]] int RangeIndexAt(
++		const std::vector<OffsetRange> &ranges,
++		int offset,
++		int total) {
++	if (ranges.empty()) {
++		return -1;
++	}
++	const auto clamped = std::clamp(offset, 0, total);
++	if (clamped >= total) {
++		return int(ranges.size()) - 1;
++	}
++	for (auto i = 0, n = int(ranges.size()); i != n; ++i) {
++		if (clamped >= ranges[i].first && clamped < ranges[i].second) {
++			return i;
++		}
++	}
++	return int(ranges.size()) - 1;
++}
++
++class AccessibleInputInner final
++	: public QAccessibleWidget
++	, public QAccessibleTextInterface
++	, public QAccessibleEditableTextInterface {
++public:
++	AccessibleInputInner(
++		not_null<InputField*> outer,
++		not_null<QTextEdit*> inner)
++	: QAccessibleWidget(inner, QAccessible::EditableText)
++	, _outer(outer)
++	, _inner(inner) {
++	}
++
++	void *interface_cast(QAccessible::InterfaceType t) override {
++		if (t == QAccessible::TextInterface) {
++			return static_cast<QAccessibleTextInterface*>(this);
++		}
++		if (t == QAccessible::EditableTextInterface) {
++			return static_cast<QAccessibleEditableTextInterface*>(this);
++		}
++		return QAccessibleWidget::interface_cast(t);
++	}
++
++	QAccessible::State state() const override {
++		auto result = QAccessibleWidget::state();
++		if (!_inner || !_outer) {
++			return result;
++		}
++		const auto readOnly = _inner->isReadOnly();
++		result.editable = !readOnly;
++		result.readOnly = readOnly;
++		const auto multiLine = (_outer->mode() != InputField::Mode::SingleLine);
++		result.multiLine = multiLine;
++		result.singleLine = !multiLine;
++		return result;
++	}
++
++	QString text(QAccessible::Text t) const override {
++		if (t == QAccessible::Name) {
++			if (_inner && !_inner->accessibleName().isEmpty()) {
++				return _inner->accessibleName();
++			}
++			return _outer ? _outer->accessibilityName() : QString();
++		} else if (t == QAccessible::Value) {
++			return _inner ? NormalizedDocSlice(
++				_inner->document(),
++				0,
++				DocLength(_inner->document())) : QString();
++		}
++		return QAccessibleWidget::text(t);
++	}
++
++	void selection(
++			int selectionIndex,
++			int *startOffset,
++			int *endOffset) const override {
++		if (!startOffset || !endOffset) {
++			return;
++		}
++		*startOffset = 0;
++		*endOffset = 0;
++		if (!_inner || selectionIndex != 0) {
++			return;
++		}
++		const auto cursor = _inner->textCursor();
++		if (cursor.hasSelection()) {
++			*startOffset = cursor.selectionStart();
++			*endOffset = cursor.selectionEnd();
++		}
++	}
++
++	int selectionCount() const override {
++		return (_inner && _inner->textCursor().hasSelection()) ? 1 : 0;
++	}
++
++	void addSelection(int startOffset, int endOffset) override {
++		setSelection(0, startOffset, endOffset);
++	}
++
++	void removeSelection(int selectionIndex) override {
++		if (_inner && selectionIndex == 0) {
++			auto cursor = _inner->textCursor();
++			cursor.clearSelection();
++			_inner->setTextCursor(cursor);
++		}
++	}
++
++	void setSelection(
++			int selectionIndex,
++			int startOffset,
++			int endOffset) override {
++		if (!_inner || selectionIndex != 0) {
++			return;
++		}
++		const auto total = characterCount();
++		auto cursor = _inner->textCursor();
++		cursor.setPosition(std::clamp(startOffset, 0, total));
++		cursor.setPosition(
++			std::clamp(endOffset, 0, total),
++			QTextCursor::KeepAnchor);
++		_inner->setTextCursor(cursor);
++	}
++
++	int cursorPosition() const override {
++		return _inner ? _inner->textCursor().position() : 0;
++	}
++
++	void setCursorPosition(int position) override {
++		if (!_inner) {
++			return;
++		}
++		auto cursor = _inner->textCursor();
++		cursor.setPosition(std::clamp(position, 0, characterCount()));
++		_inner->setTextCursor(cursor);
++	}
++
++	QString text(int startOffset, int endOffset) const override {
++		return _inner
++			? NormalizedDocSlice(_inner->document(), startOffset, endOffset)
++			: QString();
++	}
++
++	QString textBeforeOffset(
++			int offset,
++			QAccessible::TextBoundaryType boundaryType,
++			int *startOffset,
++			int *endOffset) const override {
++		return boundarySlice(offset, boundaryType, -1, startOffset, endOffset);
++	}
++
++	QString textAfterOffset(
++			int offset,
++			QAccessible::TextBoundaryType boundaryType,
++			int *startOffset,
++			int *endOffset) const override {
++		return boundarySlice(offset, boundaryType, 1, startOffset, endOffset);
++	}
++
++	QString textAtOffset(
++			int offset,
++			QAccessible::TextBoundaryType boundaryType,
++			int *startOffset,
++			int *endOffset) const override {
++		return boundarySlice(offset, boundaryType, 0, startOffset, endOffset);
++	}
++
++	int characterCount() const override {
++		return _inner ? DocLength(_inner->document()) : 0;
++	}
++
++	QRect characterRect(int offset) const override {
++		if (!_inner) {
++			return QRect();
++		}
++		auto cursor = QTextCursor(_inner->document());
++		cursor.setPosition(std::clamp(offset, 0, characterCount()));
++		auto r = _inner->cursorRect(cursor);
++		if (r.width() <= 0) {
++			r.setWidth(1);
++		}
++		const auto topLeft = _inner->viewport()->mapToGlobal(r.topLeft());
++		return QRect(topLeft, r.size());
++	}
++
++	int offsetAtPoint(const QPoint &point) const override {
++		if (!_inner) {
++			return 0;
++		}
++		const auto local = _inner->viewport()->mapFromGlobal(point);
++		return _inner->cursorForPosition(local).position();
++	}
++
++	void scrollToSubstring(int startIndex, int endIndex) override {
++		if (!_inner) {
++			return;
++		}
++		auto cursor = QTextCursor(_inner->document());
++		cursor.setPosition(std::clamp(startIndex, 0, characterCount()));
++		_inner->setTextCursor(cursor);
++		_inner->ensureCursorVisible();
++	}
++
++	QString attributes(
++			int offset,
++			int *startOffset,
++			int *endOffset) const override {
++		if (startOffset) {
++			*startOffset = offset;
++		}
++		if (endOffset) {
++			*endOffset = offset;
++		}
++		return QString();
++	}
++
++	void deleteText(int startOffset, int endOffset) override {
++		if (!_inner || _inner->isReadOnly()) {
++			return;
++		}
++		const auto total = characterCount();
++		auto cursor = _inner->textCursor();
++		cursor.setPosition(std::clamp(startOffset, 0, total));
++		cursor.setPosition(
++			std::clamp(endOffset, 0, total),
++			QTextCursor::KeepAnchor);
++		cursor.removeSelectedText();
++	}
++
++	void insertText(int offset, const QString &text) override {
++		if (!_inner || _inner->isReadOnly()) {
++			return;
++		}
++		auto cursor = _inner->textCursor();
++		cursor.setPosition(std::clamp(offset, 0, characterCount()));
++		cursor.insertText(text);
++	}
++
++	void replaceText(
++			int startOffset,
++			int endOffset,
++			const QString &text) override {
++		if (!_inner || _inner->isReadOnly()) {
++			return;
++		}
++		const auto total = characterCount();
++		auto cursor = _inner->textCursor();
++		cursor.setPosition(std::clamp(startOffset, 0, total));
++		cursor.setPosition(
++			std::clamp(endOffset, 0, total),
++			QTextCursor::KeepAnchor);
++		cursor.insertText(text);
++	}
++
++private:
++	QString boundarySlice(
++			int offset,
++			QAccessible::TextBoundaryType boundaryType,
++			int delta,
++			int *startOffset,
++			int *endOffset) const {
++		if (startOffset) {
++			*startOffset = -1;
++		}
++		if (endOffset) {
++			*endOffset = -1;
++		}
++		if (!_inner) {
++			return QString();
++		}
++		const auto doc = _inner->document();
++		const auto total = DocLength(doc);
++		if (total <= 0) {
++			if (delta == 0) {
++				if (startOffset) {
++					*startOffset = 0;
++				}
++				if (endOffset) {
++					*endOffset = 0;
++				}
++			}
++			return QString();
++		}
++		const auto ranges = CollectBoundaryRanges(doc, boundaryType);
++		const auto index = RangeIndexAt(ranges, offset, total);
++		if (index < 0) {
++			return QString();
++		}
++		const auto target = index + delta;
++		if (target < 0 || target >= int(ranges.size())) {
++			return QString();
++		}
++		const auto [s, e] = ranges[target];
++		if (startOffset) {
++			*startOffset = s;
++		}
++		if (endOffset) {
++			*endOffset = e;
++		}
++		return NormalizedDocSlice(doc, s, e);
++	}
++
++	QPointer<InputField> _outer;
++	QPointer<QTextEdit> _inner;
++
++};
++
++} // namespace
++
++QAccessibleInterface *InputField::CreateInnerAccessible(QObject *object) {
++	if (const auto textEdit = qobject_cast<QTextEdit*>(object)) {
++		if (const auto outer = qobject_cast<InputField*>(textEdit->parentWidget())) {
++			if (outer->_inner.get() == textEdit) {
++				return new AccessibleInputInner(outer, textEdit);
++			}
++		}
++	}
++	return nullptr;
++}
++
+ } // namespace Ui
+diff --git a/ui/widgets/fields/input_field.h b/ui/widgets/fields/input_field.h
+index 180fb3b..1747450 100644
+--- a/ui/widgets/fields/input_field.h
++++ b/ui/widgets/fields/input_field.h
+@@ -208,6 +208,8 @@ public:
+ 	QString accessibilityName() override {
+ 		return _placeholderFull.current();
+ 	}
++	[[nodiscard]] static QAccessibleInterface *CreateInnerAccessible(
++		QObject *object);
+ 
+ 	[[nodiscard]] const style::InputField &st() const {
+ 		return _st;
 diff --git a/ui/widgets/fields/time_part_input.cpp b/ui/widgets/fields/time_part_input.cpp
 index 68a627c..26019df 100644
 --- a/ui/widgets/fields/time_part_input.cpp
@@ -1347,6 +2001,26 @@ index 6a41ea2..3e35b08 100644
  	}
  }
  
+diff --git a/ui/widgets/scroll_area.cpp b/ui/widgets/scroll_area.cpp
+index 67ff1f9..658fbbc 100644
+--- a/ui/widgets/scroll_area.cpp
++++ b/ui/widgets/scroll_area.cpp
+@@ -8,6 +8,7 @@
+ 
+ #include "ui/widgets/scroll_math.h"
+ #include "ui/painter.h"
++#include "ui/rp_widget.h"
+ #include "ui/ui_utility.h"
+ #include "base/qt/qt_common_adapters.h"
+ #include "base/debug_log.h"
+@@ -951,6 +952,7 @@ void ScrollArea::setVerticalBarBottomSkip(int skip) {
+ }
+ 
+ bool ScrollArea::focusNextPrevChild(bool next) {
++	FlushVisualTabOrders(window());
+ 	if (QWidget::focusNextPrevChild(next)) {
+ //		if (QWidget *fw = focusWidget())
+ //			ensureWidgetVisible(fw);
 diff --git a/ui/widgets/time_input.cpp b/ui/widgets/time_input.cpp
 index 7be4b1e..5ecdfbc 100644
 --- a/ui/widgets/time_input.cpp

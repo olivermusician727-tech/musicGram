@@ -108,7 +108,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "ui/rect.h"
+#include "ui/screen_reader_mode.h"
 #include "ui/ui_utility.h"
+#include "ui/abstract_button.h"
 #include "window/themes/window_theme_preview.h"
 #include "window/window_controller.h"
 #include "window/window_peer_menu.h"
@@ -379,6 +381,7 @@ public:
 	}
 
 	void setText(QString text) {
+		setAccessibleName(text);
 		_text = Ui::Text::String(
 			st::mediaviewSponsoredButton.style,
 			std::move(text),
@@ -438,6 +441,65 @@ private:
 
 };
 
+
+struct OverlayWidget::AccessibleControls {
+	class NavButton final : public Ui::AbstractButton {
+	public:
+		explicit NavButton(QWidget *parent) : Ui::AbstractButton(parent) {
+			setAttribute(Qt::WA_TransparentForMouseEvents);
+			setFocusPolicy(Qt::TabFocus);
+			hide();
+		}
+
+		void sync(bool shown, const QRect &rect, const QString &name) {
+			if (name != _name) {
+				_name = name;
+				setAccessibleName(_name);
+			}
+			const auto shouldShow = shown
+				&& !rect.isEmpty()
+				&& Ui::ScreenReaderModeActive();
+			if (shouldShow) {
+				if (geometry() != rect) {
+					setGeometry(rect);
+				}
+				if (isHidden()) {
+					show();
+				}
+			} else if (!isHidden()) {
+				hide();
+			}
+		}
+
+	protected:
+		void paintEvent(QPaintEvent *e) override {
+			if (hasFocus() && Ui::ScreenReaderModeActive()) {
+				auto p = QPainter(this);
+				p.setPen(QPen(st::windowFgActive->c, st::lineWidth * 2));
+				p.setBrush(Qt::NoBrush);
+				p.drawRect(rect().adjusted(1, 1, -1, -1));
+			}
+		}
+
+	private:
+		QString _name;
+
+	};
+
+	NavButton *close = nullptr;
+	NavButton *header = nullptr;
+	NavButton *fromName = nullptr;
+	NavButton *date = nullptr;
+	NavButton *left = nullptr;
+	NavButton *right = nullptr;
+	NavButton *document = nullptr;
+	NavButton *recognize = nullptr;
+	NavButton *draw = nullptr;
+	NavButton *save = nullptr;
+	NavButton *share = nullptr;
+	NavButton *rotate = nullptr;
+	NavButton *more = nullptr;
+};
 
 struct OverlayWidget::SharedMedia {
 	SharedMedia(SharedMediaKey key) : key(key) {
@@ -752,6 +814,7 @@ OverlayWidget::OverlayWidget()
 	}, lifetime());
 
 	setupWindow();
+	initAccessibleControls();
 
 	const auto mousePosition = [](not_null<QEvent*> e) {
 		return static_cast<QMouseEvent*>(e.get())->pos();
@@ -801,9 +864,19 @@ OverlayWidget::OverlayWidget()
 				return base::EventFilterResult::Cancel;
 			}
 		} else if (type == QEvent::KeyPress) {
-			handleKeyPress(static_cast<QKeyEvent*>(e.get()));
+			const auto ke = static_cast<QKeyEvent*>(e.get());
+			if (!hasFocusedChildControl()
+				|| ke == QKeySequence::Save
+				|| ke == QKeySequence::SaveAs
+				|| (!_menu && _dropdown->isHidden()
+					&& !_layerBg->topShownLayer()
+					&& LayoutIndependentKey(ke) == Qt::Key_Escape)) {
+				handleKeyPress(ke);
+			}
 		} else if (type == QEvent::KeyRelease) {
-			handleKeyRelease(static_cast<QKeyEvent*>(e.get()));
+			if (!hasFocusedChildControl()) {
+				handleKeyRelease(static_cast<QKeyEvent*>(e.get()));
+			}
 		} else if (e->type() == QEvent::WindowStateChange) {
 			const auto state = window()->windowState();
 			if (state == Qt::WindowMinimized || Platform::IsMac()) {
@@ -1917,9 +1990,143 @@ void OverlayWidget::updateControls() {
 	updateHeader();
 	refreshNavVisibility();
 	resizeCenteredControls();
+	syncAccessibleControls();
 
 	updateOver(_widget->mapFromGlobal(QCursor::pos()));
 	update();
+}
+
+bool OverlayWidget::hasFocusedChildControl() const {
+	const auto fw = QApplication::focusWidget();
+	return fw
+		&& fw != _window
+		&& fw != _body
+		&& fw != _widget
+		&& _body->isAncestorOf(fw);
+}
+
+void OverlayWidget::initAccessibleControls() {
+	_body->setVisualTabOrder(true);
+	_widget->setVisualTabOrderOverlay(true);
+	_storyAreaLayer->setVisualTabOrderOverlay(true);
+	_storyCaptionLayer->setVisualTabOrderOverlay(true);
+	_accessibleControls = std::make_unique<AccessibleControls>();
+	const auto make = [&](Fn<void()> callback) {
+		const auto button = Ui::CreateChild<AccessibleControls::NavButton>(
+			_body);
+		button->setClickedCallback(std::move(callback));
+		return button;
+	};
+	_accessibleControls->close = make([=] { close(); });
+	_accessibleControls->header = make([=] { showMediaOverview(); });
+	_accessibleControls->fromName = make([=] {
+		if (_from) {
+			if (!_windowed) {
+				close();
+			}
+			if (const auto window = findWindow(true)) {
+				window->showPeerInfo(_from);
+				window->window().activate();
+			}
+		}
+	});
+	_accessibleControls->date = make([=] { toMessage(); });
+	_accessibleControls->left = make([=] {
+		if (_stories) {
+			_stories->subjump(-1);
+		} else {
+			moveToNext(-1);
+		}
+	});
+	_accessibleControls->right = make([=] {
+		if (_stories) {
+			_stories->subjump(1);
+		} else if (!moveToNext(1)) {
+			storiesClose();
+		}
+	});
+	_accessibleControls->document = make([=] { handleDocumentClick(); });
+	_accessibleControls->recognize = make([=] { recognize(); });
+	_accessibleControls->draw = make([=] { draw(); });
+	_accessibleControls->save = make([=] { downloadMedia(); });
+	_accessibleControls->share = make([=] {
+		if (_stories) {
+			_stories->shareRequested();
+		}
+	});
+	_accessibleControls->rotate = make([=] { playbackControlsRotate(); });
+	_accessibleControls->more = make([=] {
+		InvokeQueued(_widget, [=] { showDropdown(); });
+	});
+}
+
+void OverlayWidget::syncAccessibleControls() {
+	if (!_accessibleControls) {
+		return;
+	}
+	const auto visible = !isHidden() && _widget->isVisible();
+	const auto w = _body->width();
+	const auto h = _body->height();
+	_accessibleControls->close->sync(
+		visible && w > 0 && h > 0,
+		QRect(std::max(0, w - st::mediaviewIconSize.width()), 0,
+			st::mediaviewIconSize.width(), st::mediaviewIconSize.height()),
+		tr::lng_close(tr::now));
+	_accessibleControls->header->sync(
+		visible && _headerHasLink && !_headerText.isEmpty(),
+		_headerNav,
+		_headerText);
+	_accessibleControls->fromName->sync(
+		visible && _from && !_fromName.isEmpty(),
+		_nameNav,
+		_fromName);
+	_accessibleControls->date->sync(
+		visible && _message && !_dateText.isEmpty(),
+		_dateNav,
+		_dateText);
+	_accessibleControls->left->sync(
+		visible && _leftNavVisible,
+		_leftNav,
+		u"Previous"_q);
+	_accessibleControls->right->sync(
+		visible && _rightNavVisible,
+		_rightNav,
+		u"Next"_q);
+	const auto docLabel = _document
+		? (_document->filename().isEmpty()
+			? tr::lng_mediaview_doc_image(tr::now)
+			: _document->filename())
+		: QString();
+	_accessibleControls->document->sync(
+		visible && documentBubbleShown(),
+		_docIconRect,
+		docLabel);
+	_accessibleControls->recognize->sync(
+		visible && _recognizeVisible,
+		_recognizeNav,
+		u"Recognize text"_q);
+	_accessibleControls->draw->sync(
+		visible && _drawVisible,
+		_drawNav,
+		u"Draw"_q);
+	_accessibleControls->save->sync(
+		visible && _saveVisible,
+		_saveNav,
+		tr::lng_mediaview_save_as(tr::now));
+	_accessibleControls->share->sync(
+		visible && _shareVisible,
+		_shareNav,
+		tr::lng_mediaview_forward(tr::now));
+	_accessibleControls->rotate->sync(
+		visible && _rotateVisible,
+		_rotateNav,
+		u"Rotate"_q);
+	_accessibleControls->more->sync(
+		visible && !_moreNav.isEmpty(),
+		_moreNav,
+		u"More"_q);
+	_body->refreshVisualTabOrder();
+	Ui::FlushVisualTabOrders(_window);
 }
 
 void OverlayWidget::resizeCenteredControls() {
@@ -3410,7 +3617,8 @@ void OverlayWidget::hideControls(bool force) {
 				&& _streamed->controls->hasMenu())
 			|| _menu
 			|| _mousePressed
-			|| _touchMove) {
+			|| _touchMove
+			|| (Ui::ScreenReaderModeActive() && hasFocusedChildControl())) {
 			return;
 		}
 	}

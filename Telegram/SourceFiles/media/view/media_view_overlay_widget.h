@@ -400,6 +400,9 @@ private:
 
 	void refreshLang();
 	void showSaveMsgFile();
+	void initAccessibleControls();
+	void syncAccessibleControls();
+	[[nodiscard]] bool hasFocusedChildControl() const;
 
 	struct SharedMedia;
 	using SharedMediaType = SharedMediaWithLastSlice::Type;
@@ -956,6 +959,8 @@ private:
 	Data::CloudTheme _themeCloudData;
 
 	std::unique_ptr<Ui::RpWidget> _hideWorkaround;
+	struct AccessibleControls;
+	std::unique_ptr<AccessibleControls> _accessibleControls;
 
 };
 

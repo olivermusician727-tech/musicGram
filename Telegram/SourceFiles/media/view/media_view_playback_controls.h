@@ -112,10 +112,15 @@ private:
 
 	void saveQuality(Media::VideoQuality quality);
 	void updateTimestampLabel();
+	void updateAccessibility();
 
 	const not_null<Delegate*> _delegate;
 
 	bool _speedControllable = false;
+	bool _accessibilityInitialized = false;
+	bool _lastAccessiblePause = false;
+	bool _lastAccessibleFullScreen = false;
+	bool _lastAccessibleMuted = false;
 	std::vector<Media::VideoQuality> _qualitiesList;
 
 	bool _inFullScreen = false;

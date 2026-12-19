@@ -3142,6 +3142,11 @@ void ListWidget::updateSize() {
 	resizeToWidth(width(), _minHeight);
 	updateVisibleTopItem();
 	_resizePending = false;
+	if (_pendingAccessibilityJump != PendingAccessibilityJump::None) {
+		InvokeQueued(this, [=] {
+			resolvePendingAccessibilityJump();
+		});
+	}
 }
 
 void ListWidget::resizeToWidth(int newWidth, int minHeight) {
@@ -4500,6 +4505,15 @@ void ListWidget::keyPressEvent(QKeyEvent *e) {
 			break;
 		}
 		if (handledNav) {
+			if (key == Qt::Key_Home) {
+				_pendingAccessibilityJump = PendingAccessibilityJump::Top;
+				_pendingAccessibilityJumpDeadline = crl::now() + 1500;
+			} else if (key == Qt::Key_End) {
+				_pendingAccessibilityJump = PendingAccessibilityJump::Bottom;
+				_pendingAccessibilityJumpDeadline = crl::now() + 1500;
+			} else {
+				_pendingAccessibilityJump = PendingAccessibilityJump::None;
+			}
 			const auto isJumpKey = (key == Qt::Key_PageDown)
 				|| (key == Qt::Key_PageUp)
 				|| (key == Qt::Key_Home)
@@ -7138,6 +7152,41 @@ void ListWidget::announceAccessibilityFocus(int index) {
 	}
 	accessibilityChildNameChanged(index);
 	accessibilityChildFocused(index);
+}
+
+void ListWidget::resolvePendingAccessibilityJump() {
+	if (_pendingAccessibilityJump == PendingAccessibilityJump::None) {
+		return;
+	}
+	if (!hasFocus() || crl::now() > _pendingAccessibilityJumpDeadline) {
+		_pendingAccessibilityJump = PendingAccessibilityJump::None;
+		return;
+	}
+	const auto count = accessibilityChildCount();
+	if (count <= 0) {
+		return;
+	}
+	const auto target = (_pendingAccessibilityJump == PendingAccessibilityJump::Top)
+		? 0
+		: (count - 1);
+	const auto r = accessibleRowAt(target);
+	using Kind = HistoryView::AccessibleHistoryRow::Kind;
+	const auto item = (r && (r->kind == Kind::Message || r->kind == Kind::GroupPart))
+		? r->item.get()
+		: nullptr;
+	const auto rect = accessibilityChildRect(target);
+	if (!rect.isEmpty()) {
+		if (rect.top() < _visibleTop) {
+			_delegate->listScrollTo(rect.top());
+		} else if (rect.bottom() > _visibleBottom) {
+			_delegate->listScrollTo(
+				rect.bottom() - (_visibleBottom - _visibleTop));
+		}
+	}
+	if (_accessibilityFocusedIndex != target
+		|| _accessibilityFocusedItem != item) {
+		setAccessibilityFocusedItem(target, item);
+	}
 }
 
 void ListWidget::toggleMessageSelection() {

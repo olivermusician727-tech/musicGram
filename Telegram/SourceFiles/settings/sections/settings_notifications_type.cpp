@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/vertical_list.h"
+#include "window/window_accessible_announcer.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_layers.h"
@@ -436,6 +437,16 @@ void SetupChecks(
 	enabled->toggleOn(
 		NotificationsEnabledForTypeValue(session, type),
 		true);
+	enabled->toggledChanges(
+	) | rpl::on_next([=](bool checked) {
+		if (enabled->hasFocus()) {
+			Window::AnnounceAccessibleAlert(
+				enabled,
+				checked
+					? tr::lng_sr_checked(tr::now)
+					: tr::lng_sr_not_checked(tr::now));
+		}
+	}, enabled->lifetime());
 
 	if (widgets) {
 		widgets->enabled = enabled;
@@ -481,6 +492,16 @@ void SetupChecks(
 	) | rpl::then(settings->defaultUpdates(
 		type
 	) | rpl::map([=] { return soundValue(); })));
+	sound->toggledChanges(
+	) | rpl::on_next([=](bool checked) {
+		if (sound->hasFocus()) {
+			Window::AnnounceAccessibleAlert(
+				sound,
+				checked
+					? tr::lng_sr_checked(tr::now)
+					: tr::lng_sr_not_checked(tr::now));
+		}
+	}, sound->lifetime());
 
 	if (widgets) {
 		widgets->sound = sound;

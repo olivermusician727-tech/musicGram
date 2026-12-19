@@ -40,6 +40,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
 #include "ui/unread_badge_paint.h"
+#include "window/window_accessible_announcer.h"
+
+#include <QtGui/QAccessible>
 
 #include "styles/style_boxes.h"
 #include "styles/style_chat_helpers.h"
@@ -161,6 +164,20 @@ protected:
 	void mouseReleaseEvent(QMouseEvent *e) override;
 	void leaveEventHook(QEvent *e) override;
 	void leaveToChildEvent(QEvent *e, QWidget *child) override;
+	void keyPressEvent(QKeyEvent *e) override;
+	void focusInEvent(QFocusEvent *e) override;
+
+	QAccessible::Role accessibilityRole() override;
+	int accessibilityChildCount() const override;
+	QAccessible::Role accessibilityChildRole() const override;
+	QString accessibilityChildName(int index) const override;
+	QAccessible::State accessibilityChildState(int index) const override;
+	QRect accessibilityChildRect(int index) const override;
+	bool accessibilityChildSupportsActions(int index) const override;
+	quintptr accessibilityChildIdentity(int index) const override;
+	int accessibilityChildIndexByIdentity(quintptr identity) const override;
+	void accessibilityChildSetFocus(quintptr identity) override;
+	void accessibilityChildActivate(quintptr identity) override;
 
 private:
 	struct Cover {
@@ -228,6 +245,10 @@ private:
 	void checkLoadMore();
 	void updateScrollbarWidth();
 	[[nodiscard]] int getRowIndex(uint64 setId) const;
+	[[nodiscard]] int accessibleIndexFor(const SelectedRow &row) const;
+	[[nodiscard]] SelectedRow selectedRowForAccessible(int index) const;
+	void moveKeyboardSelection(int delta);
+	void activateSelectedRow(bool toggleActionOnly);
 	[[nodiscard]] static int IndexOf(const SelectedRow &selected);
 	void setRowRemoved(int index, bool removed);
 	void repaintRow(int index);
@@ -1313,6 +1334,8 @@ void StickersBox::Inner::setup() {
 	}, lifetime());
 
 	setMouseTracking(true);
+	setFocusPolicy(Qt::StrongFocus);
+	setVisualTabOrder(true);
 }
 
 void StickersBox::Inner::setInnerFocus() {
@@ -2433,9 +2456,13 @@ void StickersBox::Inner::rebuildMegagroupSet() {
 
 	if (!_megagroupSelectedRemove) {
 		_megagroupSelectedRemove.create(this, st::groupStickersRemove);
+		_megagroupSelectedRemove->setAccessibleName(tr::lng_box_remove(tr::now));
 		_megagroupSelectedRemove->show(anim::type::instant);
 		_megagroupSelectedRemove->setClickedCallback([=] {
 			setMegagroupSelectedSet({});
+			Window::AnnounceAccessibleAlert(
+				this,
+				tr::lng_box_remove(tr::now));
 		});
 		_megagroupSelectedShadow.create(this);
 		updateControlsGeometry();
@@ -2521,6 +2548,293 @@ void StickersBox::Inner::rebuild(bool masks) {
 	_oldRows.clear();
 	session().api().requestStickerSets();
 	updateSize();
+	setFocusPolicy((_rows.empty() && !_megagroupSelectedSet)
+		? Qt::NoFocus
+		: Qt::StrongFocus);
+}
+
+int StickersBox::Inner::accessibleIndexFor(const SelectedRow &row) const {
+	const auto offset = _megagroupSelectedSet ? 1 : 0;
+	if (v::is<MegagroupSet>(row)) {
+		return _megagroupSelectedSet ? 0 : -1;
+	}
+	const auto index = IndexOf(row);
+	if (index >= 0 && index < int(_rows.size())) {
+		return offset + index;
+	}
+	return -1;
+}
+
+StickersBox::Inner::SelectedRow StickersBox::Inner::selectedRowForAccessible(
+		int index) const {
+	const auto offset = _megagroupSelectedSet ? 1 : 0;
+	if (_megagroupSelectedSet && index == 0) {
+		return MegagroupSet();
+	}
+	const auto rowIndex = index - offset;
+	if (rowIndex >= 0 && rowIndex < int(_rows.size())) {
+		return rowIndex;
+	}
+	return SelectedRow();
+}
+
+void StickersBox::Inner::moveKeyboardSelection(int delta) {
+	const auto total = accessibilityChildCount();
+	if (total <= 0) {
+		return;
+	}
+	auto current = accessibleIndexFor(_selected);
+	if (current < 0) {
+		current = (delta >= 0) ? 0 : (total - 1);
+	} else {
+		current = std::clamp(current + delta, 0, total - 1);
+	}
+	const auto next = selectedRowForAccessible(current);
+	setSelected(next);
+	const auto rect = accessibilityChildRect(current);
+	if (!rect.isEmpty()) {
+		if (rect.top() < _visibleTop) {
+			_scrollsToY.fire(rect.top());
+		} else if (rect.bottom() > _visibleBottom) {
+			_scrollsToY.fire(std::max(0, rect.bottom() - (_visibleBottom - _visibleTop)));
+		}
+	}
+	accessibilityChildFocused(current);
+	accessibilityChildSelectionChanged(current);
+}
+
+void StickersBox::Inner::activateSelectedRow(bool toggleActionOnly) {
+	if (_megagroupSelectedSet && v::is<MegagroupSet>(_selected)) {
+		_show->showBox(Box<StickerSetBox>(_show, _megagroupSelectedSet->set));
+		return;
+	}
+	const auto selectedIndex = IndexOf(_selected);
+	if (selectedIndex < 0 || selectedIndex >= int(_rows.size())) {
+		return;
+	}
+	const auto row = _rows[selectedIndex].get();
+	if (row->isRecentSet()) {
+		return;
+	}
+	if (_megagroupSet) {
+		setMegagroupSelectedSet(row->set->identifier());
+		Window::AnnounceAccessibleAlert(this, row->title);
+		return;
+	}
+	if (toggleActionOnly) {
+		const auto installedSet = row->isInstalled()
+			&& !row->isArchived()
+			&& !row->removed;
+		const auto callback = installedSet
+			? _removeSetCallback
+			: _installSetCallback;
+		if (callback) {
+			callback(row->set->id);
+			const auto idx = accessibleIndexFor(_selected);
+			if (idx >= 0) {
+				accessibilityChildNameChanged(idx);
+				accessibilityChildStateChanged(idx, { .checked = true });
+			}
+			return;
+		}
+	}
+	_show->showBox(Box<StickerSetBox>(_show, row->set));
+}
+
+void StickersBox::Inner::keyPressEvent(QKeyEvent *e) {
+	const auto key = e->key();
+	const auto total = accessibilityChildCount();
+	if (total <= 0) {
+		RpWidget::keyPressEvent(e);
+		return;
+	}
+	if (key == Qt::Key_Up) {
+		moveKeyboardSelection(-1);
+		e->accept();
+	} else if (key == Qt::Key_Down) {
+		moveKeyboardSelection(1);
+		e->accept();
+	} else if (key == Qt::Key_Home) {
+		setSelected(selectedRowForAccessible(0));
+		_scrollsToY.fire(0);
+		accessibilityChildFocused(0);
+		accessibilityChildSelectionChanged(0);
+		e->accept();
+	} else if (key == Qt::Key_End) {
+		const auto last = total - 1;
+		setSelected(selectedRowForAccessible(last));
+		const auto rect = accessibilityChildRect(last);
+		if (!rect.isEmpty() && rect.bottom() > _visibleBottom) {
+			_scrollsToY.fire(std::max(0, rect.bottom() - (_visibleBottom - _visibleTop)));
+		}
+		accessibilityChildFocused(last);
+		accessibilityChildSelectionChanged(last);
+		e->accept();
+	} else if (key == Qt::Key_PageUp) {
+		moveKeyboardSelection(-5);
+		e->accept();
+	} else if (key == Qt::Key_PageDown) {
+		moveKeyboardSelection(5);
+		e->accept();
+	} else if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+		activateSelectedRow(false);
+		e->accept();
+	} else if (key == Qt::Key_Space) {
+		activateSelectedRow(!_megagroupSet);
+		e->accept();
+	} else if (key == Qt::Key_Delete || key == Qt::Key_Backspace) {
+		if (_megagroupSet && v::is<MegagroupSet>(_selected)) {
+			setMegagroupSelectedSet({});
+			Window::AnnounceAccessibleAlert(this, tr::lng_box_remove(tr::now));
+		} else {
+			activateSelectedRow(true);
+		}
+		e->accept();
+	} else {
+		RpWidget::keyPressEvent(e);
+	}
+}
+
+void StickersBox::Inner::focusInEvent(QFocusEvent *e) {
+	RpWidget::focusInEvent(e);
+	const auto total = accessibilityChildCount();
+	if (total <= 0) {
+		return;
+	}
+	auto current = accessibleIndexFor(_selected);
+	if (current < 0) {
+		current = 0;
+		setSelected(selectedRowForAccessible(current));
+	}
+	accessibilityChildFocused(current);
+}
+
+QAccessible::Role StickersBox::Inner::accessibilityRole() {
+	return QAccessible::List;
+}
+
+int StickersBox::Inner::accessibilityChildCount() const {
+	return (_megagroupSelectedSet ? 1 : 0) + int(_rows.size());
+}
+
+QAccessible::Role StickersBox::Inner::accessibilityChildRole() const {
+	return QAccessible::ListItem;
+}
+
+QString StickersBox::Inner::accessibilityChildName(int index) const {
+	const auto offset = _megagroupSelectedSet ? 1 : 0;
+	const Row *row = nullptr;
+	if (_megagroupSelectedSet && index == 0) {
+		row = _megagroupSelectedSet.get();
+	} else {
+		const auto rowIndex = index - offset;
+		if (rowIndex >= 0 && rowIndex < int(_rows.size())) {
+			row = _rows[rowIndex].get();
+		}
+	}
+	if (!row) {
+		return QString();
+	}
+	auto parts = QStringList();
+	if (_megagroupSelectedSet && index == 0) {
+		parts.push_back(row->title);
+		if (row->count > 0) {
+			parts.push_back(QString::number(row->count));
+		}
+		parts.push_back(tr::lng_sr_checked(tr::now));
+	} else {
+		parts.push_back(row->title);
+		if (row->count > 0) {
+			parts.push_back(QString::number(row->count));
+		}
+		if (_megagroupSet) {
+			if (row->set->id == _megagroupSetInput.id && _megagroupSetInput.id) {
+				parts.push_back(tr::lng_sr_checked(tr::now));
+			}
+		} else if (row->removed) {
+			parts.push_back(tr::lng_box_remove(tr::now));
+		}
+	}
+	return parts.join(u", "_q);
+}
+
+QAccessible::State StickersBox::Inner::accessibilityChildState(int index) const {
+	auto state = QAccessible::State();
+	state.focusable = true;
+	state.selectable = true;
+	const auto current = accessibleIndexFor(_selected);
+	if (current == index) {
+		state.selected = true;
+		if (hasFocus()) {
+			state.focused = true;
+		}
+	}
+	return state;
+}
+
+QRect StickersBox::Inner::accessibilityChildRect(int index) const {
+	const auto offset = _megagroupSelectedSet ? 1 : 0;
+	if (_megagroupSelectedSet && index == 0) {
+		const auto setTop = _megagroupDivider ? (_megagroupDivider->y() - _rowHeight) : 0;
+		return QRect(0, setTop, width(), _rowHeight);
+	}
+	const auto rowIndex = index - offset;
+	if (rowIndex >= 0 && rowIndex < int(_rows.size())) {
+		return QRect(0, _itemsTop + rowIndex * _rowHeight, width(), _rowHeight);
+	}
+	return QRect();
+}
+
+bool StickersBox::Inner::accessibilityChildSupportsActions(int index) const {
+	return index >= 0 && index < accessibilityChildCount();
+}
+
+quintptr StickersBox::Inner::accessibilityChildIdentity(int index) const {
+	const auto offset = _megagroupSelectedSet ? 1 : 0;
+	if (_megagroupSelectedSet && index == 0) {
+		return quintptr(_megagroupSelectedSet->set.get());
+	}
+	const auto rowIndex = index - offset;
+	if (rowIndex >= 0 && rowIndex < int(_rows.size())) {
+		return quintptr(_rows[rowIndex]->set.get());
+	}
+	return 0;
+}
+
+int StickersBox::Inner::accessibilityChildIndexByIdentity(
+		quintptr identity) const {
+	const auto offset = _megagroupSelectedSet ? 1 : 0;
+	if (_megagroupSelectedSet
+		&& quintptr(_megagroupSelectedSet->set.get()) == identity) {
+		return 0;
+	}
+	for (auto i = 0; i < int(_rows.size()); ++i) {
+		if (quintptr(_rows[i]->set.get()) == identity) {
+			return offset + i;
+		}
+	}
+	return -1;
+}
+
+void StickersBox::Inner::accessibilityChildSetFocus(quintptr identity) {
+	const auto index = accessibilityChildIndexByIdentity(identity);
+	if (index < 0) {
+		return;
+	}
+	setSelected(selectedRowForAccessible(index));
+	if (!hasFocus()) {
+		setFocus();
+	}
+	accessibilityChildFocused(index);
+}
+
+void StickersBox::Inner::accessibilityChildActivate(quintptr identity) {
+	const auto index = accessibilityChildIndexByIdentity(identity);
+	if (index < 0) {
+		return;
+	}
+	setSelected(selectedRowForAccessible(index));
+	activateSelectedRow(false);
 }
 
 void StickersBox::Inner::setMegagroupSelectedSet(

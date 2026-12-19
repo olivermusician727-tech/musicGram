@@ -48,6 +48,10 @@ public:
 	void setForceCircle(bool force);
 	void setSelectionCutout(bool cutout);
 
+	QAccessible::Role accessibilityRole() override;
+	QString accessibilityName() override;
+	AccessibilityState accessibilityState() const override;
+
 private:
 	void paintEvent(QPaintEvent *e) override;
 

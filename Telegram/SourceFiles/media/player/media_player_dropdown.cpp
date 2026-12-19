@@ -107,6 +107,8 @@ SpeedSliderItem::SpeedSliderItem(
 		+ st.sliderWidth
 		+ st.sliderPadding.right());
 	_slider->setAlwaysDisplayMarker(true);
+	_slider->setFocusPolicy(Qt::TabFocus);
+	_slider->setAccessibleName(u"Playback speed"_q);
 
 	sizeValue(
 	) | rpl::on_next([=](const QSize &size) {
@@ -158,6 +160,8 @@ SpeedSliderItem::SpeedSliderItem(
 	_last.value(
 	) | rpl::on_next([=](float64 value) {
 		const auto text = QString::number(value, 'f', 1) + 'x';
+		_slider->setAccessibleName(
+			tr::lng_mediaview_playback_speed(tr::now, lt_speed, text));
 		if (_text.toString() != text) {
 			_text.setText(_st.sliderStyle, text);
 			update();

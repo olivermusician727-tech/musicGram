@@ -519,7 +519,7 @@ QString MessageAccessibilityName(
 	} else {
 		statusParts.push_back(tr::lng_sr_chat_received(tr::now));
 	}
-	if (item->Has<HistoryMessageEdited>()) {
+	if (item->Has<HistoryMessageEdited>() && !item->hideEditedBadge()) {
 		statusParts.push_back(tr::lng_edited(tr::now));
 	}
 	if (!usedBroadcastSignature) {
@@ -547,7 +547,7 @@ QString MessageAccessibilityName(
 		tr::lng_schedule_at(tr::now)
 		+ u" "_q
 		+ QLocale().toString(dateTime.time(), QLocale::ShortFormat));
-	lines.push_back(statusParts.join(u" "_q));
+	lines.push_back(statusParts.join(u", "_q));
 
 	return lines.join(u"\n"_q);
 }
@@ -1681,6 +1681,9 @@ QString MediaItemAccessibilityName(
 			document && document->size > 0) {
 			parts.push_back(Ui::FormatSizeText(document->size));
 		}
+	}
+	if (item->Has<HistoryMessageEdited>() && !item->hideEditedBadge()) {
+		parts.push_back(tr::lng_edited(tr::now));
 	}
 	const auto dateText = QLocale().toString(
 		ItemDateTime(item),

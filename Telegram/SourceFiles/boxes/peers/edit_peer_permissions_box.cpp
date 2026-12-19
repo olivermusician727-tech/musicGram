@@ -713,6 +713,16 @@ template <typename Flags>
 				}, button->lifetime());
 				checkbox->setAttribute(Qt::WA_TransparentForMouseEvents);
 				const auto checkView = checkbox->checkView();
+				button->setAccessibleName(entry.label);
+				checkView->checkedChanges(
+				) | rpl::on_next([=](bool checked) {
+					button->setAccessibleDescription(checked
+						? tr::lng_sr_checked(tr::now)
+						: tr::lng_sr_not_checked(tr::now));
+				}, button->lifetime());
+				button->setAccessibleDescription(checkView->checked()
+					? tr::lng_sr_checked(tr::now)
+					: tr::lng_sr_not_checked(tr::now));
 				button->setClickedCallback([=] {
 					checkView->setChecked(
 						!checkView->checked(),
@@ -728,6 +738,7 @@ template <typename Flags>
 					{ entry.icon });
 				const auto toggle = Ui::CreateChild<Ui::RpWidget>(
 					button.get());
+				toggle->setAttribute(Qt::WA_TransparentForMouseEvents);
 
 				// Looks like a bug in Clang, fails to compile with 'auto&' below.
 				rpl::lifetime &lifetime = toggle->lifetime();
@@ -736,6 +747,12 @@ template <typename Flags>
 					st.toggle,
 					toggled,
 					[=] { toggle->update(); });
+				button->setAccessibleCheckable(true);
+				button->setAccessibleChecked(toggled);
+				checkView->checkedChanges(
+				) | rpl::on_next([=](bool checked) {
+					button->setAccessibleChecked(checked);
+				}, toggle->lifetime());
 				toggle->resize(checkView->getSize());
 				toggle->paintRequest(
 				) | rpl::on_next([=] {

@@ -102,11 +102,28 @@ void ColorSample::setSelected(bool selected) {
 		return;
 	}
 	_selected = selected;
+	accessibilityStateChanged({ .checked = true });
 	_selectAnimation.start(
 		[=] { update(); },
 		_selected ? 0. : 1.,
 		_selected ? 1. : 0.,
 		kSelectAnimationDuration);
+}
+
+QAccessible::Role ColorSample::accessibilityRole() {
+	return QAccessible::RadioButton;
+}
+
+QString ColorSample::accessibilityName() {
+	const auto name = _name.toString().trimmed();
+	return name.isEmpty() ? u"Color %1"_q.arg(_index + 1) : name;
+}
+
+AccessibilityState ColorSample::accessibilityState() const {
+	auto result = AbstractButton::accessibilityState();
+	result.checkable = true;
+	result.checked = _selected;
+	return result;
 }
 
 void ColorSample::paintEvent(QPaintEvent *e) {

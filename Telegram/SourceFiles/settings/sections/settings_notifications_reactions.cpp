@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/checkbox.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/vertical_list.h"
+#include "window/window_accessible_announcer.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_layers.h"
@@ -203,7 +204,14 @@ void BuildNotificationsReactionsContent(SectionBuilder &builder) {
 		)->toggleOn(rs.showPreviews());
 
 		showSender->toggledChanges(
-		) | rpl::filter([session](bool checked) {
+		) | rpl::filter([session, showSender](bool checked) {
+			if (showSender->hasFocus()) {
+				Window::AnnounceAccessibleAlert(
+					showSender,
+					checked
+						? tr::lng_sr_checked(tr::now)
+						: tr::lng_sr_not_checked(tr::now));
+			}
 			return (checked
 				!= session->api().reactionsNotifySettings()
 					.showPreviewsCurrent());

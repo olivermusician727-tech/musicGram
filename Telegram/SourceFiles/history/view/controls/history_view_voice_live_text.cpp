@@ -342,6 +342,9 @@ VoiceLiveText::VoiceLiveText(
 	level->paintRequest() | rpl::to_empty | rpl::on_next([=] {
 		updateGlow(level->currentLevel());
 	}, lifetime());
+	setVisualTabOrder(true);
+	setVisualTabOrderOverlay(true);
+	_fieldSend->setVisualTabOrderOverlay(true);
 	refresh();
 	anim::Disables() | rpl::on_next([=](bool disabled) {
 		if (disabled) {
@@ -603,7 +606,12 @@ void VoiceLiveText::refresh(Composed value) {
 		hide();
 		return;
 	}
-	setFocusPolicy((_paused && !_field && !_styling && !_shown.isEmpty() && content)
+	const auto liveFocusable = Ui::ScreenReaderModeActive()
+		&& !_paused
+		&& !_field
+		&& !_styling;
+	setFocusPolicy(((_paused && !_field && !_styling && !_shown.isEmpty() && content)
+		|| liveFocusable)
 		? Qt::TabFocus
 		: Qt::NoFocus);
 	if (content) {
@@ -705,6 +713,7 @@ void VoiceLiveText::layout() {
 	if (_field) {
 		_field->resize(inner, _field->height());
 	}
+	refreshVisualTabOrder();
 	const auto content = _field
 		? _field->height()
 		: std::clamp(_textHeight, line, kMaxLines * line);
@@ -1419,18 +1428,48 @@ void VoiceLiveText::mousePressEvent(QMouseEvent *e) {
 }
 
 void VoiceLiveText::keyPressEvent(QKeyEvent *e) {
+	const auto key = e->key();
+	const auto editTrigger = (key == Qt::Key_Return
+		|| key == Qt::Key_Enter
+		|| key == Qt::Key_Space
+		|| key == Qt::Key_Up
+		|| key == Qt::Key_Down
+		|| key == Qt::Key_Left
+		|| key == Qt::Key_Right
+		|| key == Qt::Key_Home
+		|| key == Qt::Key_End);
 	if (_paused
 		&& !_field
 		&& !_styling
 		&& !_shown.isEmpty()
-		&& (e->key() == Qt::Key_Return
-			|| e->key() == Qt::Key_Enter
-			|| e->key() == Qt::Key_Space)) {
+		&& editTrigger) {
 		startEditing(_textRect.center());
+		refreshVisualTabOrder();
+		Ui::FlushVisualTabOrders(window());
 		e->accept();
 		return;
 	}
 	RpWidget::keyPressEvent(e);
+}
+
+void VoiceLiveText::focusInEvent(QFocusEvent *e) {
+	RpWidget::focusInEvent(e);
+	if (Ui::ScreenReaderModeActive()
+		&& _paused
+		&& !_field
+		&& !_styling
+		&& !_shown.isEmpty()) {
+		const auto reason = e->reason();
+		if (reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason) {
+			crl::on_main(this, [=] {
+				if (hasFocus() && _paused && !_field && !_styling && !_shown.isEmpty()) {
+					startEditing(_textRect.center());
+					refreshVisualTabOrder();
+					Ui::FlushVisualTabOrders(window());
+				}
+			});
+		}
+	}
 }
 
 QAccessible::Role VoiceLiveText::accessibilityRole() {

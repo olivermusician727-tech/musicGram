@@ -48,6 +48,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/themes/window_theme.h"
 #include "window/notifications_manager.h"
 #include "window/section_widget.h"
+#include "window/window_accessible_announcer.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_background_preview_box.h"
@@ -138,6 +139,7 @@ SplitToggle SetupSplitToggle(
 		const auto elided = font->elided(text, available);
 		label->setText(elided);
 		*tooltip = (elided == text) ? QString() : text;
+		button->setAccessibleDescription(text);
 		label->moveToLeft(
 			padding.left(),
 			size.height() - padding.bottom() - label->height());
@@ -147,12 +149,16 @@ SplitToggle SetupSplitToggle(
 		button.get(),
 		nullptr,
 		st);
+	toggle->setAccessibleName(button->accessibilityName());
+	toggle->setAccessibleCheckable(true);
+	toggle->setAccessibleChecked(checked);
 	const auto checkView = button->lifetime().make_state<Ui::ToggleView>(
 		st.toggle,
 		checked,
 		[=] { toggle->update(); });
 
 	const auto separator = Ui::CreateChild<Ui::RpWidget>(button.get());
+	separator->setAttribute(Qt::WA_TransparentForMouseEvents);
 	separator->paintRequest(
 	) | rpl::on_next([=, bg = st.textBgOver] {
 		auto p = QPainter(separator);
@@ -172,6 +178,7 @@ SplitToggle SetupSplitToggle(
 	}, toggle->lifetime());
 
 	const auto checkWidget = Ui::CreateChild<Ui::RpWidget>(toggle);
+	checkWidget->setAttribute(Qt::WA_TransparentForMouseEvents);
 	checkWidget->resize(checkView->getSize());
 	checkWidget->paintRequest(
 	) | rpl::on_next([=] {
@@ -183,6 +190,19 @@ SplitToggle SetupSplitToggle(
 		checkWidget->moveToRight(
 			st.toggleSkip,
 			(s.height() - checkWidget->height()) / 2);
+	}, toggle->lifetime());
+
+	checkView->checkedChanges(
+	) | rpl::on_next([=](bool value) {
+		checkWidget->update();
+		toggle->setAccessibleChecked(value);
+		if (toggle->hasFocus() || button->hasFocus()) {
+			Window::AnnounceAccessibleAlert(
+				toggle,
+				value
+					? tr::lng_sr_checked(tr::now)
+					: tr::lng_sr_not_checked(tr::now));
+		}
 	}, toggle->lifetime());
 
 	return { button, toggle, checkView };
@@ -908,12 +928,26 @@ NotifyViewCheckboxes SetupNotifyViewOptions(
 	) | rpl::on_next([=](bool checked) {
 		view->setNameShown(checked);
 		widget->update();
+		if (name->hasFocus()) {
+			Window::AnnounceAccessibleAlert(
+				name,
+				checked
+					? tr::lng_sr_checked(tr::now)
+					: tr::lng_sr_not_checked(tr::now));
+		}
 	}, name->lifetime());
 
 	preview->checkedChanges(
 	) | rpl::on_next([=](bool checked) {
 		view->setPreviewShown(checked);
 		widget->update();
+		if (preview->hasFocus()) {
+			Window::AnnounceAccessibleAlert(
+				preview,
+				checked
+					? tr::lng_sr_checked(tr::now)
+					: tr::lng_sr_not_checked(tr::now));
+		}
 	}, preview->lifetime());
 
 	return {
@@ -1253,6 +1287,13 @@ void BuildEventNotificationsSection(SectionBuilder &builder) {
 	if (joined) {
 		joined->toggledChanges(
 		) | rpl::filter([=](bool enabled) {
+			if (joined->hasFocus()) {
+				Window::AnnounceAccessibleAlert(
+					joined,
+					enabled
+						? tr::lng_sr_checked(tr::now)
+						: tr::lng_sr_not_checked(tr::now));
+			}
 			const auto silent = session->api().contactSignupSilentCurrent();
 			return (enabled == silent.value_or(false));
 		}) | rpl::on_next([=](bool enabled) {
@@ -1272,6 +1313,13 @@ void BuildEventNotificationsSection(SectionBuilder &builder) {
 	if (pinned) {
 		pinned->toggledChanges(
 		) | rpl::filter([=](bool notify) {
+			if (pinned->hasFocus()) {
+				Window::AnnounceAccessibleAlert(
+					pinned,
+					notify
+						? tr::lng_sr_checked(tr::now)
+						: tr::lng_sr_not_checked(tr::now));
+			}
 			return (notify != Core::App().settings().notifyAboutPinned());
 		}) | rpl::on_next([=](bool notify) {
 			Core::App().settings().setNotifyAboutPinned(notify);
@@ -1305,6 +1353,13 @@ void BuildCallNotificationsSection(SectionBuilder &builder) {
 	if (acceptCalls) {
 		acceptCalls->toggledChanges(
 		) | rpl::filter([=](bool toggled) {
+			if (acceptCalls->hasFocus()) {
+				Window::AnnounceAccessibleAlert(
+					acceptCalls,
+					toggled
+						? tr::lng_sr_checked(tr::now)
+						: tr::lng_sr_not_checked(tr::now));
+			}
 			return (toggled == authorizations->callsDisabledHere());
 		}) | rpl::on_next([=](bool toggled) {
 			authorizations->toggleCallsDisabledHere(!toggled);
@@ -1358,6 +1413,13 @@ void BuildBadgeCounterSection(SectionBuilder &builder) {
 	if (muted) {
 		muted->toggledChanges(
 		) | rpl::filter([=](bool checked) {
+			if (muted->hasFocus()) {
+				Window::AnnounceAccessibleAlert(
+					muted,
+					checked
+						? tr::lng_sr_checked(tr::now)
+						: tr::lng_sr_not_checked(tr::now));
+			}
 			return (checked != Core::App().settings().includeMutedCounter());
 		}) | rpl::on_next([=](bool checked) {
 			Core::App().settings().setIncludeMutedCounter(checked);
@@ -1368,6 +1430,13 @@ void BuildBadgeCounterSection(SectionBuilder &builder) {
 	if (mutedFolders) {
 		mutedFolders->toggledChanges(
 		) | rpl::filter([=](bool checked) {
+			if (mutedFolders->hasFocus()) {
+				Window::AnnounceAccessibleAlert(
+					mutedFolders,
+					checked
+						? tr::lng_sr_checked(tr::now)
+						: tr::lng_sr_not_checked(tr::now));
+			}
 			return (checked
 				!= Core::App().settings().includeMutedCounterFolders());
 		}) | rpl::on_next([=](bool checked) {
@@ -1379,6 +1448,13 @@ void BuildBadgeCounterSection(SectionBuilder &builder) {
 	if (count) {
 		count->toggledChanges(
 		) | rpl::filter([=](bool checked) {
+			if (count->hasFocus()) {
+				Window::AnnounceAccessibleAlert(
+					count,
+					checked
+						? tr::lng_sr_checked(tr::now)
+						: tr::lng_sr_not_checked(tr::now));
+			}
 			return (checked != Core::App().settings().countUnreadMessages());
 		}) | rpl::on_next([=](bool checked) {
 			Core::App().settings().setCountUnreadMessages(checked);

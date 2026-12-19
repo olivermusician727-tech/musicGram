@@ -402,6 +402,7 @@ HistoryWidget::HistoryWidget(
 	_topBar->setVisualTabOrder(true);
 	_topBars->setVisualTabOrder(true);
 	_muteUnmute->setVisualTabOrder(true);
+	_voiceRecordBar->setVisualTabOrderOverlay(true);
 
 	session().downloaderTaskFinished() | rpl::on_next([=] {
 		update();
@@ -515,11 +516,39 @@ HistoryWidget::HistoryWidget(
 	}, _field->lifetime());
 	_field->tabbed(
 	) | rpl::on_next([=](not_null<Ui::InputField::TabbedRequest*> request) {
-		if (_supportAutocomplete) {
+		if (_supportAutocomplete
+			&& !request->defaultOrder
+			&& !request->backward) {
 			_supportAutocomplete->activate(_field.data());
 			request->handled = true;
 		}
 	}, _field->lifetime());
+	base::install_event_filter(
+		_field->rawTextEdit(),
+		[=](not_null<QEvent*> e) {
+			const auto type = e->type();
+			if ((type != QEvent::ShortcutOverride
+					&& type != QEvent::KeyPress)
+				|| !Ui::ScreenReaderModeActive()
+				|| !_list
+				|| !_field->empty()) {
+				return base::EventFilterResult::Continue;
+			}
+			const auto ke = static_cast<QKeyEvent*>(e.get());
+			const auto key = ke->key();
+			const auto mods = ke->modifiers()
+				& ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
+			if ((key == Qt::Key_Home || key == Qt::Key_End)
+				&& mods == Qt::ControlModifier) {
+				e->accept();
+				if (type == QEvent::KeyPress) {
+					_list->setFocus(Qt::OtherFocusReason);
+					QCoreApplication::sendEvent(_list, ke);
+				}
+				return base::EventFilterResult::Cancel;
+			}
+			return base::EventFilterResult::Continue;
+		});
 	_field->heightChanges(
 	) | rpl::on_next([=] {
 		fieldResized();
@@ -9664,7 +9693,9 @@ void HistoryWidget::keyPressEvent(QKeyEvent *e) {
 				&& (!commonModifiers || commonModifiers == Qt::ControlModifier)))
 		&& Ui::ScreenReaderModeActive()
 		&& _list
-		&& (!_field || !_field->hasFocus())) {
+		&& (!_field
+			|| !_field->hasFocus()
+			|| (commonModifiers == Qt::ControlModifier && _field->empty()))) {
 		_list->setFocus(Qt::OtherFocusReason);
 		QCoreApplication::sendEvent(_list, e);
 		return;

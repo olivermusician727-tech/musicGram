@@ -29,6 +29,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #ifdef Q_OS_MACOS
 #include "platform/mac/global_menu_mac.h"
 #endif // Q_OS_MACOS
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif // Q_OS_WIN
 
 #include <QtCore/QLockFile>
 #include <QtGui/QSessionManager>
@@ -856,6 +859,35 @@ bool Sandbox::nativeEventFilter(
 		void *message,
 		native_event_filter_result *result) {
 	registerEnterFromEventLoop();
+#ifdef Q_OS_WIN
+	if (eventType == "windows_generic_msg" && message) {
+		const auto msg = static_cast<MSG*>(message);
+		if (msg->message == WM_MENUCHAR) {
+			if (result) {
+				*result = MAKELRESULT(0, MNC_CLOSE);
+			}
+			return true;
+		} else if (msg->message == WM_CHAR || msg->message == WM_SYSCHAR) {
+			const auto fw = QApplication::focusWidget();
+			const auto isTextInput = fw
+				&& (fw->inherits("QLineEdit")
+					|| fw->inherits("QTextEdit")
+					|| fw->inherits("QPlainTextEdit")
+					|| fw->inherits("QAbstractSpinBox")
+					|| fw->inherits("QComboBox"));
+			const auto isReadOnlyText = fw
+				&& ((fw->inherits("QLineEdit") && fw->property("readOnly").toBool())
+					|| (fw->inherits("QTextEdit") && fw->property("readOnly").toBool())
+					|| (fw->inherits("QPlainTextEdit") && fw->property("readOnly").toBool()));
+			if (fw && (!isTextInput || isReadOnlyText)) {
+				if (result) {
+					*result = 0;
+				}
+				return true;
+			}
+		}
+	}
+#endif // Q_OS_WIN
 	return false;
 }
 

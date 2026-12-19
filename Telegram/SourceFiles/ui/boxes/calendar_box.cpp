@@ -1607,6 +1607,10 @@ void CalendarBox::keyPressEvent(QKeyEvent *e) {
 		|| e->key() == Qt::Key_PageDown) {
 		goNextMonth();
 		e->accept();
+	} else if (e->key() == Qt::Key_Return
+		|| e->key() == Qt::Key_Enter
+		|| e->key() == Qt::Key_Space) {
+		e->accept();
 	}
 }
 
