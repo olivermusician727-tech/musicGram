@@ -2596,7 +2596,7 @@ void StickersBox::Inner::moveKeyboardSelection(int delta) {
 		if (rect.top() < _visibleTop) {
 			_scrollsToY.fire(rect.top());
 		} else if (rect.bottom() > _visibleBottom) {
-			_scrollsToY.fire(std::max(0, rect.bottom() - (_visibleBottom - _visibleTop)));
+			_scrollsToY.fire_copy(std::max(0, rect.bottom() - (_visibleBottom - _visibleTop)));
 		}
 	}
 	accessibilityChildFocused(current);
@@ -2665,7 +2665,7 @@ void StickersBox::Inner::keyPressEvent(QKeyEvent *e) {
 		setSelected(selectedRowForAccessible(last));
 		const auto rect = accessibilityChildRect(last);
 		if (!rect.isEmpty() && rect.bottom() > _visibleBottom) {
-			_scrollsToY.fire(std::max(0, rect.bottom() - (_visibleBottom - _visibleTop)));
+			_scrollsToY.fire_copy(std::max(0, rect.bottom() - (_visibleBottom - _visibleTop)));
 		}
 		accessibilityChildFocused(last);
 		accessibilityChildSelectionChanged(last);
