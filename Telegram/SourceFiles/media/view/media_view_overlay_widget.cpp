@@ -2007,7 +2007,9 @@ bool OverlayWidget::hasFocusedChildControl() const {
 
 void OverlayWidget::initAccessibleControls() {
 	_body->setVisualTabOrder(true);
-	_surface->rpWidget()->setVisualTabOrderOverlay(true);
+	if (const auto rp = dynamic_cast<Ui::RpWidget*>(_widget.get())) {
+		rp->setVisualTabOrderOverlay(true);
+	}
 	_storyAreaLayer->setVisualTabOrderOverlay(true);
 	_storyCaptionLayer->setVisualTabOrderOverlay(true);
 	_accessibleControls = std::make_unique<AccessibleControls>();
@@ -2032,16 +2034,10 @@ void OverlayWidget::initAccessibleControls() {
 	});
 	_accessibleControls->date = make([=] { toMessage(); });
 	_accessibleControls->left = make([=] {
-		if (_stories) {
-			_stories->subjump(-1);
-		} else {
-			moveToNext(-1);
-		}
+		moveToNext(-1);
 	});
 	_accessibleControls->right = make([=] {
-		if (_stories) {
-			_stories->subjump(1);
-		} else if (!moveToNext(1)) {
+		if (!moveToNext(1) && _stories) {
 			storiesClose();
 		}
 	});
